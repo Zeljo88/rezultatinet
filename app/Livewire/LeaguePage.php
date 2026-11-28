@@ -7,6 +7,7 @@ use App\Models\PlayerStat;
 use App\Models\Standing;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use Livewire\Component;
@@ -237,7 +238,7 @@ class LeaguePage extends Component
             $this->standings = Standing::with('team')->where('league_id', 835)
                 ->where('season', $this->hnlSeason() ?? -1)->orderBy('rank')->orderBy('team_id')->orderBy('id')
                 ->get()->map(fn ($s) => array_merge($s->only([
-                    'rank', 'season', 'played', 'win', 'draw', 'lose', 'goals_for',
+                    'team_id', 'rank', 'season', 'played', 'win', 'draw', 'lose', 'goals_for',
                     'goals_against', 'goal_diff', 'points', 'updated_at',
                 ]), [
                     // Keep the old public Livewire row contract for open tabs on rollback.
@@ -509,11 +510,34 @@ class LeaguePage extends Component
         $times = collect($this->standings)->pluck('updated_at')->filter()
             ->map(fn ($time) => \Carbon\Carbon::parse($time))->sort()->values();
 
+        $validatedAt = null;
+        $sourceAt = null;
+        if ($this->standings && config('api_football.hnl_daily_enabled')) {
+            $season = $this->hnlSeason();
+            $run = DB::table('hnl_standings_runs')->where('league_id', 835)
+                ->where('season', $season)->where('outcome', 'committed')->latest('utc_day')
+                ->first(['postimage', 'provider_vector', 'validated_at']);
+            if ($run) {
+                // A concurrent refresh can commit between reading the table and its receipt.
+                $fields = ['team_id', 'rank', 'played', 'win', 'draw', 'lose', 'goals_for', 'goals_against', 'goal_diff', 'points'];
+                $values = fn (array $row) => array_map(fn ($field) => (int) $row[$field], $fields);
+                $saved = collect(json_decode($run->postimage, true, flags: JSON_THROW_ON_ERROR))
+                    ->where('season', $season)->sortBy('rank')->map($values)->values()->all();
+                if ($saved === array_map($values, $this->standings)) {
+                    $validatedAt = \Carbon\CarbonImmutable::parse($run->validated_at, 'UTC');
+                    $sourceTimes = json_decode($run->provider_vector, true, flags: JSON_THROW_ON_ERROR);
+                    $sourceAt = \Carbon\CarbonImmutable::createFromTimestampUTC(min(array_map('strtotime', $sourceTimes)));
+                }
+            }
+        }
+
         return [
+            'validatedAt' => $validatedAt,
+            'sourceAt' => $sourceAt,
             'oldest' => $times->first(),
             'newest' => $times->last(),
             'missing' => $times->count() !== count($this->standings),
-            'stale' => $times->isNotEmpty() && $times->first()->lt(now()->subDay()),
+            'stale' => $validatedAt ? $validatedAt->lt(now()->subHours(30)) : ($times->isNotEmpty() && $times->first()->lt(now()->subDay())),
         ];
     }
 

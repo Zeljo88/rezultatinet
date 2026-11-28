@@ -27,10 +27,9 @@ class SyncStandings extends Command
         $exitCode = self::SUCCESS;
 
         foreach ($ids as $apiLeagueId) {
-            // Preserve the independently imported current HNL table and its archive.
-            // Recurring HNL refresh remains disabled until its separate release gate passes.
+            // HNL has its own daily claim, validation and archive checks.
             if ($apiLeagueId === 210) {
-                $this->warn('HNL recurring standings sync is disabled; preserving stored seasons.');
+                $this->line('HNL is handled by hnl:standings-refresh.');
 
                 continue;
             }

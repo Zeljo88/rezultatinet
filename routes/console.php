@@ -50,6 +50,11 @@ Schedule::job(new FinalizeFinishedFixtures)
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+if (config('api_football.hnl_daily_enabled') && now('UTC')->timestamp < strtotime(\App\Services\HnlDailyPolicy::EXPIRES_AT)) {
+    Schedule::command('hnl:standings-refresh --execute')
+        ->dailyAt('04:45')->timezone('UTC')->name('hnl-standings-daily')->withoutOverlapping(10);
+}
+
 // ✅ ACTIVE — sync:standings daily at 04:30 (~14 API calls, all leagues)
 Schedule::command('sync:standings')
     ->dailyAt('04:30')
