@@ -102,7 +102,7 @@ class FixtureCalendarMariaDbConcurrencyTest extends TestCase
         $this->assertSame(['Original', 'Original'], Fixture::whereIn('api_fixture_id', [700010, 700011])->orderBy('api_fixture_id')->pluck('round')->all());
     }
 
-    public function test_simultaneous_existing_ns_and_live_updates_finish_live_with_one_score(): void
+    public function test_simultaneous_calendar_updates_keep_ns_and_skip_live_with_one_score(): void
     {
         $this->seedTeam(725001, 'Concurrent Home');
         $this->seedTeam(725002, 'Concurrent Away');
@@ -132,8 +132,10 @@ class FixtureCalendarMariaDbConcurrencyTest extends TestCase
         foreach ($results as $result) {
             $this->assertSame(0, $result['failed']);
         }
+        $this->assertSame(1, $results[0]['upserted']);
+        $this->assertSame(['calendar_status_not_importable' => 1], $results[1]['skip_reasons']);
         $fixture = Fixture::where('api_fixture_id', 700015)->firstOrFail();
-        $this->assertSame('LIVE', $fixture->status_short);
+        $this->assertSame('NS', $fixture->status_short);
         $this->assertSame(1, DB::table('fixtures')->where('api_fixture_id', 700015)->count());
         $this->assertSame(1, DB::table('fixture_scores')->where('fixture_id', $fixture->id)->count());
     }

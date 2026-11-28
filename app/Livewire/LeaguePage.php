@@ -5,19 +5,81 @@ use App\Models\Fixture;
 use App\Models\League;
 use App\Models\PlayerStat;
 use App\Models\Standing;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
+use App\Support\LeagueSeason;
+use App\Support\MatchRoute;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
 #[Layout('layouts.app')]
 class LeaguePage extends Component
 {
+    private const TABLE_DISPLAY = [
+        'premijer-liga-bih' => [
+            'title' => 'Premijer liga BiH', 'subtitle' => 'WWIN liga Bosne i Hercegovine', 'genitive' => 'Premijer lige BiH',
+            'source' => 'https://www.nfsbih.ba/takmicenja/nogomet-muskarci/wwin-liga-bih/', 'sourceLabel' => 'Službena tablica NS/FS BiH',
+        ],
+        'bundesliga' => [
+            'title' => 'Bundesliga', 'subtitle' => 'Njemačka · Nogomet', 'genitive' => 'Bundeslige',
+            'source' => 'https://www.bundesliga.com/en/bundesliga/table', 'sourceLabel' => 'Službena tablica Bundeslige',
+        ],
+        'ligue-1' => [
+            'title' => 'Ligue 1', 'subtitle' => 'Francuska · Nogomet', 'genitive' => 'francuske Ligue 1',
+            'source' => 'https://ligue1.com/fr/competitions/ligue1mcdonalds/standings', 'sourceLabel' => 'Službena tablica Ligue 1',
+        ],
+    ];
+
     public League $league;
     public array $fixtures = [];
     public array $standings = [];
     public string $tab = 'today';
     public string $view = 'fixtures'; // fixtures | standings
     public string $slug = '';
+
+    // Request-local only: never trust a hydrated public season value.
+    private ?string $recentSeasonLabel = null;
+    private bool $hnlFixturesLoaded = false;
+
+    private ?string $leagueView = null;
+    private bool $hnlViewV1 = false;
+
+    /** Pin the data contract to the exact template this request will evaluate. */
+    private function leagueView(): string
+    {
+        if ($this->slug !== 'hnl' || (int) $this->league->id !== 835) {
+            return 'livewire.league-page';
+        }
+
+        if ($this->leagueView === null) {
+            $source = file_get_contents(view()->getFinder()->find('livewire.league-page'));
+            $this->hnlViewV1 = str_starts_with($source, '{{-- hnl-page-contract:1 --}}');
+            // Laravel's standard inline Blade view is content-addressed. A source
+            // replacement later in this request cannot change its selected contract.
+            $this->leagueView = (new class($source) extends \Illuminate\View\Component {
+                public function __construct(private string $source) {}
+
+                public function render(): string
+                {
+                    return $this->source;
+                }
+            })->resolveView();
+        }
+
+        return $this->leagueView;
+    }
+
+    protected function isHnl(): bool
+    {
+        $this->leagueView();
+
+        return $this->slug === 'hnl' && (int) $this->league->id === 835 && $this->hnlViewV1;
+    }
+
+    private function hnlSeason(): ?int
+    {
+        return preg_match('/^(\d{4})\/\d{2}$/', $this->seasonLabel(), $match) ? (int) $match[1] : null;
+    }
 
     protected array $slugMap = [
         'hnl'               => 210,
@@ -92,6 +154,9 @@ class LeaguePage extends Component
         'serie-a'            => 'Talijanska Serie A je vrhunski razred klupskog nogometa u Italiji. Pratite Serie A rezultate uživo, tablicu i statistike na rezultati.net.',
         'bundesliga'         => 'Njemačka Bundesliga je najpraćenija liga u Europi. Pratite sve Bundesliga rezultate uživo, tablicu i statistike na rezultati.net.',
         'ligue-1'            => 'Francuska Ligue 1 je vrhunski razred klupskog nogometa u Francuskoj. Pratite Ligue 1 rezultate uživo, tablicu i statistike na rezultati.net.',
+        'prva-liga-srbija'   => 'Prva liga Srbije je drugo po rangu fudbalsko takmičenje u Srbiji. Pratite rezultate uživo, tablicu i statistike Prve lige Srbije na rezultati.net.',
+        'first-nl-hrvatska'  => 'Prva NL (Druga HNL) je drugi rang hrvatskog nogometa. Pratite rezultate uživo, tablicu i statistike Prve NL na rezultati.net.',
+        'prva-liga-fbih'     => 'Prva liga FBiH je drugi rang fudbalskog takmičenja u Federaciji BiH. Pratite rezultate uživo, tablicu i statistike na rezultati.net.',
     ];
 
     public function mount(string $slug): void
@@ -101,7 +166,9 @@ class LeaguePage extends Component
         abort_if(!$leagueId, 404);
         $this->league = League::where('api_league_id', $leagueId)->firstOrFail();
         $this->loadFixtures();
-        $this->loadStandings();
+        if (!$this->isHnl() && ! isset(self::TABLE_DISPLAY[$slug])) {
+            $this->loadStandings();
+        }
     }
 
     public function loadFixtures(): void
@@ -111,19 +178,29 @@ class LeaguePage extends Component
             ->orderBy('kick_off', 'desc');
 
         if ($this->tab === 'today') {
-            $query->whereDate('kick_off', today());
+            $query->where(fn ($q) => \App\Support\MatchTime::onDay($q, 'kick_off', \App\Support\MatchTime::today()->toDateString()));
         } elseif ($this->tab === 'yesterday') {
-            $query->whereDate('kick_off', today()->subDay());
+            $query->where(fn ($q) => \App\Support\MatchTime::onDay($q, 'kick_off', \App\Support\MatchTime::today()->subDay()->toDateString()));
         } elseif ($this->tab === 'tomorrow') {
-            $query->whereDate('kick_off', today()->addDay());
+            $query->where(fn ($q) => \App\Support\MatchTime::onDay($q, 'kick_off', \App\Support\MatchTime::today()->addDay()->toDateString()));
         } else {
             $query->whereBetween("kick_off", [now()->subDays(7), now()])->whereIn("status_short", ["FT","AET","PEN","PST","CANC"]);
+        }
+
+        if ($this->isHnl()) {
+            $this->hnlFixturesLoaded = true;
+            $this->fixtures = $query->where('season', $this->hnlSeason() ?? -1)
+                ->orderByDesc('id')->get()->map(fn ($f) => $this->hnlFixture($f))->all();
+
+            return;
         }
 
         $ftStatuses   = ['FT','AET','PEN'];
         $liveStatuses = ['1H','2H','HT','ET','BT','P','LIVE'];
 
-        $this->fixtures = $query->get()->map(function($f) use ($ftStatuses, $liveStatuses) {
+        $fixtures = $query->get();
+        $paths = MatchRoute::pathsFor($fixtures);
+        $this->fixtures = $fixtures->map(function($f) use ($ftStatuses, $liveStatuses, $paths) {
             $isFT   = in_array($f->status_short, $ftStatuses);
             $isLive = in_array($f->status_short, $liveStatuses);
             $isHT   = $f->status_short === 'HT';
@@ -134,6 +211,7 @@ class LeaguePage extends Component
 
             return [
                 'id'             => $f->id,
+                'match_url'      => $paths->get($f->id),
                 'status_short'   => $f->status_short,
                 'elapsed_minute' => $f->elapsed_minute,
                 'kick_off'       => $f->kick_off,
@@ -155,6 +233,24 @@ class LeaguePage extends Component
 
     public function loadStandings(): void
     {
+        if ($this->isHnl()) {
+            $this->standings = Standing::with('team')->where('league_id', 835)
+                ->where('season', $this->hnlSeason() ?? -1)->orderBy('rank')->orderBy('team_id')->orderBy('id')
+                ->get()->map(fn ($s) => array_merge($s->only([
+                    'rank', 'season', 'played', 'win', 'draw', 'lose', 'goals_for',
+                    'goals_against', 'goal_diff', 'points', 'updated_at',
+                ]), [
+                    // Keep the old public Livewire row contract for open tabs on rollback.
+                    'team_logo' => $s->team?->logo_url,
+                    'form' => $s->form,
+                    'description' => $s->description,
+                    'team_name' => $this->hnlTeamName($s->team?->name) ?: 'Naziv ekipe nije dostupan',
+                    'team_slug' => $this->hnlTeamName($s->team?->name) ? (trim($s->team?->slug ?? '') ?: null) : null,
+                ]))->all();
+
+            return;
+        }
+
         $leagueId = $this->league->id;
         $this->standings = Cache::remember("standings:{$leagueId}", 300, function () use ($leagueId) {
             return Standing::with('team')
@@ -183,11 +279,41 @@ class LeaguePage extends Component
     public function setTab(string $tab): void { $this->tab = $tab; $this->loadFixtures(); }
     public function setView(string $view): void { $this->view = $view; }
 
-    /** Format current_season (e.g. 2025 → "2025/26") */
+    /** Display a single recorded standings season with evidence of a past fixture. */
+    private function seasonStandings(): Collection
+    {
+        $leagueId = $this->league->id;
+        $latestSeason = Standing::selectRaw('MAX(season)')->where('league_id', $leagueId)
+            ->whereBetween('season', [1000, now()->year])
+            ->whereIn('season', Fixture::select('season')->where('league_id', $leagueId)
+                ->where('kick_off', '<=', now()));
+
+        return Standing::with('team')->where('league_id', $leagueId)
+            ->where('season', $latestSeason)
+            ->orderBy('rank')->orderBy('team_id')->get();
+    }
+
+    /** Use fresh fixture data, otherwise avoid publishing a stale numeric season. */
     protected function seasonLabel(): string
     {
-        $s = (int) ($this->league->current_season ?? date('Y'));
-        return $s . '/' . substr((string)($s + 1), -2);
+        if ($this->isHnl() || isset(self::TABLE_DISPLAY[$this->slug])) {
+            if ($this->recentSeasonLabel === null) {
+                // Keep the existing 45-day evidence horizon, but never let advance
+                // publication select a season whose fixtures have not started yet.
+                // This is a recent recorded season, not an official rollover claim.
+                $season = Fixture::where('league_id', $this->league->id)
+                    ->whereBetween('kick_off', [now()->subDays(45), now()])
+                    ->whereBetween('season', [1000, 9998])
+                    ->orderByDesc('season')->value('season');
+                $this->recentSeasonLabel = $season
+                    ? $season.'/'.substr((string) ($season + 1), -2)
+                    : LeagueSeason::FALLBACK;
+            }
+
+            return $this->recentSeasonLabel;
+        }
+
+        return LeagueSeason::label($this->league);
     }
 
     /** Return SEO-rich H1 string */
@@ -212,6 +338,13 @@ class LeaguePage extends Component
     /** Upcoming fixtures for SEO content block (SSR, no polling) */
     protected function getUpcomingFixtures(): array
     {
+        if ($this->isHnl()) {
+            return Fixture::with(['homeTeam', 'awayTeam'])->where('league_id', 835)
+                ->where('season', $this->hnlSeason() ?? -1)->where('status_short', 'NS')
+                ->where('kick_off', '>', now())->orderBy('kick_off')->orderBy('id')->limit(5)
+                ->get()->map(fn ($f) => $this->hnlFixture($f, false))->all();
+        }
+
         return Fixture::with(['homeTeam', 'awayTeam'])
             ->where('league_id', $this->league->id)
             ->whereIn('status_short', ['NS', 'TBD'])
@@ -227,6 +360,161 @@ class LeaguePage extends Component
                 'away_team_slug' => $f->awayTeam?->slug,
             ])
             ->toArray();
+    }
+
+    /** Recent completed fixtures remain useful when today's round is empty. */
+    protected function getRecentFixtures(): array
+    {
+        if ($this->isHnl()) {
+            return Fixture::with(['homeTeam', 'awayTeam', 'score'])->where('league_id', 835)
+                ->where('season', $this->hnlSeason() ?? -1)->whereIn('status_short', ['FT', 'AET', 'PEN'])
+                ->where('kick_off', '<=', now())->orderByDesc('kick_off')->orderByDesc('id')->limit(5)
+                ->get()->map(fn ($f) => $this->hnlFixture($f))->all();
+        }
+
+        return Fixture::with(['homeTeam', 'awayTeam', 'score'])
+            ->where('league_id', $this->league->id)
+            ->whereIn('status_short', ['FT', 'AET', 'PEN'])
+            ->where('kick_off', '<=', now())
+            ->orderByDesc('kick_off')
+            ->take(5)
+            ->get()
+            ->map(function ($fixture) {
+                $slug = MatchRoute::slugFor($fixture);
+
+                return [
+                    'kick_off' => $fixture->kick_off,
+                    'home_team_name' => $fixture->homeTeam?->name ?? 'N/A',
+                    'away_team_name' => $fixture->awayTeam?->name ?? 'N/A',
+                    'home_team_slug' => $fixture->homeTeam?->slug,
+                    'away_team_slug' => $fixture->awayTeam?->slug,
+                    'score_home' => $fixture->score?->home_fulltime ?? $fixture->score?->goals_home,
+                    'score_away' => $fixture->score?->away_fulltime ?? $fixture->score?->goals_away,
+                    'match_url' => $slug ? url('/utakmica/' . $slug) : null,
+                ];
+            })->toArray();
+    }
+
+    private function hnlTeamName(?string $name): string
+    {
+        return preg_replace('/^\s+|\s+$/u', '', $name ?? '') ?? '';
+    }
+
+    /** All relations are eager loaded by the caller; URL generation must do no SQL. */
+    protected function hnlFixture(Fixture $fixture, bool $withScore = true): array
+    {
+        $homeName = $this->hnlTeamName($fixture->homeTeam?->name);
+        $awayName = $this->hnlTeamName($fixture->awayTeam?->name);
+        $slug = $homeName !== '' && $awayName !== '' ? MatchRoute::slugFor($fixture) : null;
+        $homeLabel = $homeName !== '' ? $homeName : 'Naziv domaće ekipe nije dostupan';
+        $awayLabel = $awayName !== '' ? $awayName : 'Naziv gostujuće ekipe nije dostupan';
+        $score = $withScore ? $fixture->score : null;
+        $pair = static function ($home, $away): ?array {
+            return $home !== null && $away !== null && $home >= 0 && $away >= 0
+                ? [(int) $home, (int) $away] : null;
+        };
+        $ft = $pair($score?->home_fulltime, $score?->away_fulltime);
+        $goals = $pair($score?->goals_home, $score?->goals_away);
+        $et = $pair($score?->home_extratime, $score?->away_extratime);
+        $pen = $pair($score?->home_penalties, $score?->away_penalties);
+        $hasEt = $score?->home_extratime !== null || $score?->away_extratime !== null;
+        $hasPen = $score?->home_penalties !== null || $score?->away_penalties !== null;
+        $status = $fixture->status_short;
+        $result = null;
+        $penalties = null;
+        $winner = null;
+        $message = 'Rezultat nije dostupan';
+
+        if ($status === 'FT') {
+            $result = $ft ?? $goals;
+            // Do not combine partial pairs or silently choose between conflicting fields.
+            foreach ([[$score?->home_fulltime, $score?->away_fulltime], [$score?->goals_home, $score?->goals_away]] as $stored) {
+                if ($result && (($stored[0] !== null && $stored[0] !== $result[0])
+                    || ($stored[1] !== null && $stored[1] !== $result[1]))) {
+                    $result = null;
+                    $message = 'Rezultat zahtijeva provjeru';
+                    break;
+                }
+            }
+            if ($hasEt || $hasPen) {
+                $result = null;
+                $message = 'Rezultat zahtijeva provjeru';
+            }
+        } elseif (in_array($status, ['AET', 'PEN'], true)) {
+            // Writers copy provider score.extratime and goals separately. Require both
+            // to agree on a non-decreasing total; never use the 90-minute pair as AET.
+            $field = $hasEt ? $et : ($status === 'PEN' ? $ft : null);
+            if ($field && $goals === $field
+                && ($score?->home_fulltime === null || $field[0] >= $score->home_fulltime)
+                && ($score?->away_fulltime === null || $field[1] >= $score->away_fulltime)) {
+                if ($status === 'AET' && $field[0] !== $field[1] && !$hasPen) {
+                    $result = $field;
+                } elseif ($status === 'PEN' && $field[0] === $field[1] && $pen && $pen[0] !== $pen[1]) {
+                    $result = $field;
+                    $penalties = $pen;
+                    $winner = $pen[0] > $pen[1] ? $homeLabel : $awayLabel;
+                }
+            }
+            if (!$result && ($ft || $goals || $et || $pen)) {
+                $message = 'Rezultat zahtijeva provjeru';
+            }
+        } elseif (in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'], true)) {
+            $result = $goals;
+        }
+
+        return [
+            'id' => $fixture->id,
+            'kick_off' => $fixture->kick_off,
+            'status_short' => $status,
+            // Legacy fields remain factual projections of the same loaded row.
+            // Old classes can receive this public snapshot after source rollback.
+            'elapsed_minute' => $fixture->elapsed_minute,
+            'home_team_id' => $fixture->home_team_id,
+            'away_team_id' => $fixture->away_team_id,
+            'home_team_logo' => $fixture->homeTeam?->logo_url,
+            'away_team_logo' => $fixture->awayTeam?->logo_url,
+            'is_ft' => in_array($status, ['FT', 'AET', 'PEN']),
+            'is_live' => in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']),
+            'score_home' => in_array($status, ['FT', 'AET', 'PEN'])
+                ? ($score?->home_fulltime ?? $score?->goals_home)
+                : (in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']) ? ($score?->goals_home ?? $score?->home_fulltime) : null),
+            'score_away' => in_array($status, ['FT', 'AET', 'PEN'])
+                ? ($score?->away_fulltime ?? $score?->goals_away)
+                : (in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']) ? ($score?->goals_away ?? $score?->away_fulltime) : null),
+            'status_label' => match ($status) {
+                'FT' => 'FT — završeno',
+                'AET' => 'AET — nakon produžetaka',
+                'PEN' => 'PEN — nakon jedanaesteraca',
+                'NS' => 'NS — zakazano',
+                'PST' => 'PST — odgođeno',
+                'CANC' => 'CANC — otkazano',
+                'TBD' => 'TBD — termin nije potvrđen',
+                default => $status,
+            },
+            'home_team_name' => $homeLabel,
+            'away_team_name' => $awayLabel,
+            'home_team_slug' => $homeName !== '' ? (trim($fixture->homeTeam?->slug ?? '') ?: null) : null,
+            'away_team_slug' => $awayName !== '' ? (trim($fixture->awayTeam?->slug ?? '') ?: null) : null,
+            'match_url' => $slug ? url('/utakmica/'.$slug) : null,
+            'result' => $result,
+            'result_message' => $message,
+            'penalties' => $penalties,
+            'winner' => $winner,
+            'score_updated_at' => $score?->getRawOriginal('updated_at'),
+        ];
+    }
+
+    private function hnlFreshness(): array
+    {
+        $times = collect($this->standings)->pluck('updated_at')->filter()
+            ->map(fn ($time) => \Carbon\Carbon::parse($time))->sort()->values();
+
+        return [
+            'oldest' => $times->first(),
+            'newest' => $times->last(),
+            'missing' => $times->count() !== count($this->standings),
+            'stale' => $times->isNotEmpty() && $times->first()->lt(now()->subDay()),
+        ];
     }
 
     /** Top scorers for this league (SSR, no polling) */
@@ -273,7 +561,7 @@ class LeaguePage extends Component
         // SportsEvent schema for today's scheduled fixtures
         $todayFixtures = Fixture::with(['homeTeam', 'awayTeam'])
             ->where('league_id', $this->league->id)
-            ->whereDate('kick_off', today())
+            ->where(fn ($q) => \App\Support\MatchTime::onDay($q, 'kick_off', \App\Support\MatchTime::today()->toDateString()))
             ->whereIn('status_short', ['NS', 'TBD', '1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'])
             ->orderBy('kick_off')
             ->take(10)
@@ -299,28 +587,48 @@ class LeaguePage extends Component
 
     public function render()
     {
+        if ($this->isHnl()) {
+            if (!$this->hnlFixturesLoaded) {
+                $this->loadFixtures();
+            }
+            $this->loadStandings();
+        }
+
         $leagueName = $this->league->name;
         $season = $this->seasonLabel();
 
+        $seasonTitle = $season === LeagueSeason::FALLBACK ? '' : " {$season}";
         $metaTitleOverrides = [
-            'premijer-liga-bih' => "Premijer liga BiH {$season} — Rezultati Uživo, Tablica i Poredak | rezultati.net",
+            'premijer-liga-bih' => "Premijer liga BiH{$seasonTitle} — Rezultati Uživo, Tablica i Poredak | rezultati.net",
         ];
         $metaDescOverrides = [
-            'premijer-liga-bih' => "Premijer liga BiH {$season} — pratite live rezultate, tablicu, poredak i raspored na rezultati.net.",
+            'premijer-liga-bih' => "Premijer liga BiH{$seasonTitle} — pratite live rezultate, tablicu, poredak i raspored na rezultati.net.",
         ];
-
-        $metaTitle = $metaTitleOverrides[$this->slug] ?? "{$leagueName} {$season} — Rezultati Uživo & Tablica | rezultati.net";
-        $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite {$leagueName} rezultate uživo, tablicu, strijelce i raspored. Sve o {$leagueName} na jednom mjestu.";
+        $metaTitle = $metaTitleOverrides[$this->slug] ?? "{$leagueName} Tablica{$seasonTitle} — Poredak i Rezultati | rezultati.net";
+        $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
         $ogImage = $this->league->logo_url ?: null;
 
-        return view('livewire.league-page', [
+        $data = [
+            'tableDisplay'     => self::TABLE_DISPLAY[$this->slug] ?? null,
+            'seasonStandings'  => isset(self::TABLE_DISPLAY[$this->slug]) ? $this->seasonStandings() : null,
+            'hnlFreshness'     => $this->isHnl() ? $this->hnlFreshness() : null,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
             'seoDescription'   => $this->getSeoDescription(),
             'seoUpcoming'      => $this->getUpcomingFixtures(),
-            'seoTopScorers'    => $this->getTopScorers(),
+            'seoRecent'        => $this->getRecentFixtures(),
+            'seoTopScorers'    => $this->isHnl() ? [] : $this->getTopScorers(),
             'seoStandings'     => array_slice($this->standings, 0, 8),
-        ])->layout('layouts.app', [
+        ];
+        // V1 is one complete, request-local contract, never hydrated client state.
+        $data['hnlPage'] = $this->isHnl() ? [
+            'version' => 1,
+            'leagueId' => 835,
+            'slug' => 'hnl',
+            'data' => $data + ['fixtures' => $this->fixtures, 'standings' => $this->standings],
+        ] : null;
+
+        return view($this->leagueView(), $data)->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $ogImage,

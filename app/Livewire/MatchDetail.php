@@ -4,7 +4,10 @@ namespace App\Livewire;
 
 use App\Models\Fixture;
 use App\Models\FixtureLineup;
-use Illuminate\Support\Str;
+use App\Support\FootballFixtureStatus;
+use App\Support\MatchRoute;
+use App\Support\SportsEventStatus;
+use Illuminate\Http\RedirectResponse;
 use Livewire\Component;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Layout;
@@ -14,6 +17,7 @@ use Livewire\Attributes\Title;
 class MatchDetail extends Component
 {
     public Fixture $fixture;
+    private ?string $canonicalUrl = null;
     public string $pageTitle = 'Detalji utakmice';
     public array $h2h = [];
     public string $activeTab = 'events'; // events | lineups | h2h
@@ -27,6 +31,11 @@ class MatchDetail extends Component
             $this->fixture = Fixture::with([
                 'homeTeam', 'awayTeam', 'score', 'league', 'events'
             ])->findOrFail($id);
+            if (request()->routeIs('match.detail') && $this->getCanonicalUrl() !== route('match.detail', $this->fixture->id)) {
+                // The date in the destination can change while the fixture is still pending.
+                $permanent = in_array($this->fixture->status_short, FootballFixtureStatus::COMPLETED, true);
+                abort(new RedirectResponse($this->getCanonicalUrl(), $permanent ? 301 : 302));
+            }
         } elseif ($slug !== null || ($id !== null && !is_numeric($id))) {
             // SEO slug route: /utakmica/dinamo-zagreb-vs-hajduk-split-22-03-2026
             $this->fixture = $this->resolveBySlug($slug ?? $id);
@@ -45,40 +54,7 @@ class MatchDetail extends Component
      */
     protected function resolveBySlug(string $slug): Fixture
     {
-        // Parse: {home-slug}-vs-{away-slug}-{dd-mm-yyyy}
-        if (!preg_match('/^(.+)-vs-(.+)-(\d{2})-(\d{2})-(\d{4})$/', $slug, $m)) {
-            abort(404);
-        }
-
-        $homeSlug = $m[1];
-        $awaySlug = $m[2];
-        $day      = $m[3];
-        $month    = $m[4];
-        $year     = $m[5];
-
-        $date = "{$year}-{$month}-{$day}";
-
-        $homeTeam = \App\Models\Team::where('slug', $homeSlug)->first();
-        $awayTeam = \App\Models\Team::where('slug', $awaySlug)->first();
-
-        if (!$homeTeam || !$awayTeam) {
-            if (!$homeTeam) {
-                $homeTeam = \App\Models\Team::whereRaw('LOWER(REPLACE(REPLACE(name, " ", "-"), ".", "")) = ?', [$homeSlug])->first();
-            }
-            if (!$awayTeam) {
-                $awayTeam = \App\Models\Team::whereRaw('LOWER(REPLACE(REPLACE(name, " ", "-"), ".", "")) = ?', [$awaySlug])->first();
-            }
-        }
-
-        if (!$homeTeam || !$awayTeam) {
-            abort(404);
-        }
-
-        $fixture = Fixture::with(['homeTeam', 'awayTeam', 'score', 'league', 'events'])
-            ->where('home_team_id', $homeTeam->id)
-            ->where('away_team_id', $awayTeam->id)
-            ->whereDate('kick_off', $date)
-            ->first();
+        $fixture = MatchRoute::resolve($slug);
 
         if (!$fixture) {
             abort(404);
@@ -102,7 +78,7 @@ class MatchDetail extends Component
         $homeId = $this->fixture->home_team_id;
         $awayId = $this->fixture->away_team_id;
 
-        $this->h2h = Fixture::with(['homeTeam', 'awayTeam', 'score', 'league'])
+        $fixtures = Fixture::with(['homeTeam', 'awayTeam', 'score', 'league'])
             ->where(function($q) use ($homeId, $awayId) {
                 $q->where(function($q2) use ($homeId, $awayId) {
                     $q2->where('home_team_id', $homeId)->where('away_team_id', $awayId);
@@ -114,21 +90,21 @@ class MatchDetail extends Component
             ->where('id', '!=', $this->fixture->id)
             ->orderBy('kick_off', 'desc')
             ->take(6)
-            ->get()
-            ->map(function($f) {
-                return [
-                    'id'             => $f->id,
-                    'kick_off'       => $f->kick_off,
-                    'league_name'    => $f->league?->name,
-                    'home_team_name' => $f->homeTeam?->name,
-                    'home_team_logo' => $f->homeTeam?->logo_url,
-                    'away_team_name' => $f->awayTeam?->name,
-                    'away_team_logo' => $f->awayTeam?->logo_url,
-                    'score_home'     => $f->score?->home_fulltime ?? $f->score?->goals_home,
-                    'score_away'     => $f->score?->away_fulltime ?? $f->score?->goals_away,
-                    'status'         => $f->status_short,
-                ];
-            })->toArray();
+            ->get();
+        $paths = MatchRoute::pathsFor($fixtures);
+        $this->h2h = $fixtures->map(fn (Fixture $f) => [
+            'id'             => $f->id,
+            'match_url'      => $paths->get($f->id),
+            'kick_off'       => $f->kick_off,
+            'league_name'    => $f->league?->name,
+            'home_team_name' => $f->homeTeam?->name,
+            'home_team_logo' => $f->homeTeam?->logo_url,
+            'away_team_name' => $f->awayTeam?->name,
+            'away_team_logo' => $f->awayTeam?->logo_url,
+            'score_home'     => $f->score?->home_fulltime ?? $f->score?->goals_home,
+            'score_away'     => $f->score?->away_fulltime ?? $f->score?->goals_away,
+            'status'         => $f->status_short,
+        ])->all();
     }
 
     public function setTab(string $tab): void { $this->activeTab = $tab; }
@@ -145,19 +121,7 @@ class MatchDetail extends Component
      */
     public function getCanonicalUrl(): string
     {
-        $homeSlug = $this->fixture->homeTeam?->slug
-            ?: Str::slug($this->fixture->homeTeam?->name ?? '');
-        $awaySlug = $this->fixture->awayTeam?->slug
-            ?: Str::slug($this->fixture->awayTeam?->name ?? '');
-        $dateStr  = $this->fixture->kick_off
-            ? \Carbon\Carbon::parse($this->fixture->kick_off)->format('d-m-Y')
-            : null;
-
-        if ($homeSlug && $awaySlug && $dateStr) {
-            return url("/utakmica/{$homeSlug}-vs-{$awaySlug}-{$dateStr}");
-        }
-
-        return url("/utakmica/{$this->fixture->id}");
+        return $this->canonicalUrl ??= url(MatchRoute::pathsFor(collect([$this->fixture]))->get($this->fixture->id));
     }
 
     /**
@@ -178,16 +142,16 @@ class MatchDetail extends Component
         $homeTeam = $this->fixture->homeTeam?->name ?? '';
         $awayTeam = $this->fixture->awayTeam?->name ?? '';
         $datum    = $this->fixture->kick_off
-            ? \Carbon\Carbon::parse($this->fixture->kick_off)->format('d.m.Y')
+            ? \App\Support\MatchTime::local($this->fixture->kick_off)->format('d.m.Y')
             : '';
 
         if ($this->isFinished()) {
             $golA = $this->fixture->score?->home_fulltime ?? $this->fixture->score?->goals_home ?? '?';
             $golB = $this->fixture->score?->away_fulltime ?? $this->fixture->score?->goals_away ?? '?';
-            return "{$homeTeam} {$golA}:{$golB} {$awayTeam} — Sažetak & Statistike | rezultati.net";
+            return "{$homeTeam} {$golA}–{$golB} {$awayTeam} — Rezultat | rezultati.net";
         }
 
-        return "{$homeTeam} vs {$awayTeam} — Prenos Uživo | {$datum} | rezultati.net";
+        return "{$homeTeam} vs {$awayTeam} — {$datum} | rezultati.net";
     }
 
     /**
@@ -203,10 +167,10 @@ class MatchDetail extends Component
             $golA    = $this->fixture->score?->home_fulltime ?? $this->fixture->score?->goals_home ?? '?';
             $golB    = $this->fixture->score?->away_fulltime ?? $this->fixture->score?->goals_away ?? '?';
             $rezultat = "{$golA}:{$golB}";
-            return "Kompletan izvještaj: {$homeTeam} {$rezultat} {$awayTeam}. Strijelci golova, statistike posjeda i detaljna analiza na rezultati.net.";
+            return "Pratite live rezultat utakmice {$homeTeam} vs {$awayTeam}. Statistike, sastavi i detalji utakmice na rezultati.net.";
         }
 
-        return "{$homeTeam} vs {$awayTeam} LIVE — pratite rezultat utakmice {$liga} uživo. Lineup, statistike i tečajevi na rezultati.net.";
+        return "Pratite live rezultat utakmice {$homeTeam} vs {$awayTeam}. Statistike, sastavi i detalji utakmice na rezultati.net.";
     }
 
     /**
@@ -222,13 +186,10 @@ class MatchDetail extends Component
             ? \Carbon\Carbon::parse($this->fixture->kick_off)->toIso8601String()
             : '';
 
-        // Determine event status for schema
-        $eventStatus = 'https://schema.org/EventScheduled';
-        if ($this->isFinished()) {
-            $eventStatus = 'https://schema.org/EventCompleted';
-        } elseif (in_array($this->fixture->status_short, ['CANC', 'PST', 'ABD'])) {
-            $eventStatus = 'https://schema.org/EventCancelled';
-        }
+        $eventStatus = SportsEventStatus::fromFixture(
+            $this->fixture->status_short,
+            $this->fixture->kick_off,
+        );
 
         $sportsEvent = [
             '@context'   => 'https://schema.org',
@@ -251,10 +212,13 @@ class MatchDetail extends Component
                 '@type' => 'Organization',
                 'name'  => $liga,
             ],
-            'eventStatus' => $eventStatus,
             'sport'       => 'Football',
             'url'         => $this->getCanonicalUrl(),
         ];
+
+        if ($eventStatus) {
+            $sportsEvent['eventStatus'] = $eventStatus;
+        }
 
         // Add score if finished
         if ($this->isFinished()) {

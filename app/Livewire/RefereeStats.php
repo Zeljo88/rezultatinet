@@ -2,6 +2,7 @@
 namespace App\Livewire;
 
 use App\Models\Fixture;
+use App\Support\MatchRoute;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
@@ -68,7 +69,9 @@ class RefereeStats extends Component
         $totalMatches = $fixtures->count();
         $totalYellow = 0; $totalRed = 0;
 
-        $this->recentMatches = $fixtures->sortByDesc('kick_off')->take(10)->map(function($f) use (&$totalYellow, &$totalRed) {
+        $recent = $fixtures->sortByDesc('kick_off')->take(10);
+        $paths = MatchRoute::pathsFor($recent);
+        $this->recentMatches = $recent->map(function($f) use (&$totalYellow, &$totalRed, $paths) {
             $yellows = $f->events->where('type','Card')->where('detail','Yellow Card')->count();
             $reds = $f->events->where('type','Card')->where('detail','Red Card')->count();
             $totalYellow += $yellows;
@@ -77,6 +80,7 @@ class RefereeStats extends Component
             $sa = $f->score?->away_fulltime ?? $f->score?->goals_away;
             return [
                 'id'             => $f->id,
+                'match_url'      => $paths->get($f->id),
                 'kick_off'       => $f->kick_off,
                 'league_name'    => $f->league?->name,
                 'home_team_name' => $f->homeTeam?->name ?? 'N/A',
