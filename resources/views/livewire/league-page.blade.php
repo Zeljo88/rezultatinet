@@ -110,7 +110,13 @@
                 @if(empty($standings))
                     <p class="text-gray-400 text-sm">{{ $knownSeason ? 'Tablica za sezonu '.$seasonLabel.' još nije dostupna.' : 'Tablica nije dostupna: sezona nije potvrđena.' }}</p>
                 @else
-                    <p class="text-gray-400 text-xs mb-3">Dostupni zapisi za sezonu {{ $seasonLabel }}. Potpunost i točnost tablice nisu neovisno potvrđene.</p>
+                    <p class="text-gray-400 text-xs mb-3">
+                        @if($hnlFreshness['validatedAt'] ?? null)
+                            Zadnja provjera podataka <time datetime="{{ $hnlFreshness['validatedAt']->toIso8601String() }}">{{ \App\Support\MatchTime::local($hnlFreshness['validatedAt'])->format('d.m.Y. H:i T') }}</time>.
+                            Najstarija izvorna izmjena među klubovima {{ \App\Support\MatchTime::local($hnlFreshness['sourceAt'])->format('d.m.Y. H:i T') }}.
+                        @endif
+                        <a href="https://hnl.hr/supersport-hnl/ljestvica/" class="text-[#CCFF00] hover:underline">Službena ljestvica SuperSport HNL-a</a>
+                    </p>
                     <div class="overflow-x-auto">
                         <table class="w-full text-xs text-gray-300">
                             <caption class="text-left mb-3">U: utakmice · P/N/I: pobjede/neriješeno/izgubljeno · G: golovi · GR: razlika · B: bodovi</caption>

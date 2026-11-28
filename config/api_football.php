@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'hnl_daily_enabled' => env('API_FOOTBALL_HNL_DAILY_ENABLED', false),
     'enabled_sports' => array_values(array_filter(array_map('trim', explode(',', (string) env('SPORT_PROVIDER_ALLOWLIST', 'football'))))),
     'base_url' => 'https://v3.football.api-sports.io',
     'timeout' => (int) env('API_FOOTBALL_TIMEOUT', 15),
