@@ -118,15 +118,16 @@ class SitemapTablicaCleanupTest extends TestCase
             $locations[] = (string) $url->loc;
         }
 
-        $this->assertCount(64, $locations);
+        $corePaths = ['', '/nogomet', '/kosarka', '/tenis', '/utakmice-danas', '/blog', '/strijelci', '/igraci/balkan'];
+        $this->assertCount(count($corePaths) + 3 * count(SitemapLeaguePolicy::SLUGS), $locations);
         $this->assertCount(count(array_unique($locations)), $locations);
         $this->assertSame([], array_values(array_filter(
             $locations,
             static fn (string $location): bool => preg_match('#/tablica(?:/|$)#', $location) === 1,
         )));
 
-        foreach (['https://rezultati.net', 'https://rezultati.net/blog', 'https://rezultati.net/strijelci', 'https://rezultati.net/igraci/balkan'] as $hub) {
-            $this->assertContains($hub, $locations);
+        foreach ($corePaths as $path) {
+            $this->assertContains('https://rezultati.net'.$path, $locations);
         }
 
         foreach (SitemapLeaguePolicy::SLUGS as $slug) {
@@ -180,6 +181,7 @@ class SitemapTablicaCleanupTest extends TestCase
             Schema::create('fixtures', function (Blueprint $table): void {
                 $table->id();
                 $table->unsignedBigInteger('league_id');
+                $table->unsignedSmallInteger('season')->nullable();
                 $table->dateTime('kick_off')->nullable();
                 $table->string('status_short')->nullable();
             });
@@ -190,6 +192,8 @@ class SitemapTablicaCleanupTest extends TestCase
             Schema::create('standings', function (Blueprint $table): void {
                 $table->id();
                 $table->unsignedBigInteger('league_id');
+                $table->unsignedSmallInteger('season')->nullable();
+                $table->unsignedBigInteger('team_id')->nullable();
                 $table->unsignedInteger('rank')->nullable();
             });
             $this->createdTables[] = 'standings';

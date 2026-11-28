@@ -1,0 +1,240 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Contracts\ApiFootballQuotaStore;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\IsolatedSchemaTestCase;
+
+class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2027-01-07 12:00 UTC'));
+        config(['app.key' => str_repeat('a', 32), 'api_football.max_attempts' => 1]);
+        Http::preventStrayRequests();
+        $quota = $this->mock(ApiFootballQuotaStore::class);
+        $quota->shouldReceive('reserve')->with('standings', 'SyncStandings')->andReturn(['allowed' => true]);
+        $quota->shouldReceive('record')->andReturnNull();
+
+        DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT)');
+        DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, api_team_id INTEGER UNIQUE, name TEXT, slug TEXT)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, home_team_id INTEGER, away_team_id INTEGER, kick_off TEXT, status_short TEXT, round TEXT)');
+        DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER)');
+        DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, goals INTEGER)');
+        Schema::create('standings', function (Blueprint $t) {
+            $t->id();
+            foreach (['league_id', 'season', 'team_id', 'rank', 'points', 'goal_diff'] as $field) {
+                $t->integer($field)->default(0);
+            }
+            foreach (['', 'home_', 'away_'] as $prefix) {
+                foreach (['played', 'win', 'draw', 'lose', 'goals_for', 'goals_against'] as $field) {
+                    $t->integer($prefix.$field)->default(0);
+                }
+            }
+            $t->string('form')->nullable();
+            $t->string('description')->nullable();
+            $t->timestamps();
+            $t->unique(['league_id', 'season', 'team_id']);
+        });
+        DB::table('leagues')->insert(['id' => 6, 'api_league_id' => 315, 'name' => 'Premijer liga BiH']);
+        foreach (range(1, 10) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}", 'slug' => "klub-{$id}"]);
+            DB::table('standings')->insert(['league_id' => 6, 'season' => 2025, 'team_id' => $id, 'points' => 80 - $id]);
+        }
+        foreach ([2025 => '2026-05-20', 2026 => '2026-12-12', 2027 => '2027-08-20'] as $season => $date) {
+            foreach (range(1, 5) as $id) {
+                DB::table('fixtures')->insert(['league_id' => 6, 'season' => $season, 'home_team_id' => $id,
+                    'away_team_id' => 5 + $id, 'kick_off' => $date, 'status_short' => $season === 2027 ? 'NS' : 'FT']);
+            }
+        }
+        DB::table('standings')->insert(['league_id' => 60, 'season' => 2026, 'team_id' => 1, 'points' => 42]);
+    }
+
+    // Each home side wins once. Keep zero-valued venue statistics in the envelope.
+    private function response(int $league = 315, int $clubs = 10): array
+    {
+        $zero = ['played' => 0, 'win' => 0, 'draw' => 0, 'lose' => 0, 'goals' => ['for' => 0, 'against' => 0]];
+        $rows = [];
+        foreach (range(1, $clubs) as $id) {
+            $home = $id <= intdiv($clubs, 2);
+            $stats = ['played' => 1, 'win' => (int) $home, 'draw' => 0, 'lose' => (int) ! $home,
+                'goals' => ['for' => (int) $home, 'against' => (int) ! $home]];
+            $rows[] = ['team' => ['id' => 200 + $id], 'rank' => $id, 'points' => $home ? 3 : 0,
+                'goalsDiff' => $home ? 1 : -1, 'all' => $stats, 'home' => $home ? $stats : $zero, 'away' => $home ? $zero : $stats];
+        }
+
+        return ['get' => 'standings', 'parameters' => ['league' => (string) $league, 'season' => '2026'], 'errors' => [],
+            'results' => 1, 'paging' => ['current' => 1, 'total' => 1],
+            'response' => [['league' => ['id' => $league, 'season' => 2026, 'standings' => [$rows]]]]];
+    }
+
+    private function snapshot(): array
+    {
+        return DB::table('standings')->orderBy('id')->get()->all();
+    }
+
+    public static function leaguesWithPlayoffs(): array
+    {
+        return ['Bundesliga' => [78, 'Bundesliga'], 'Ligue 1' => [61, 'Ligue 1']];
+    }
+
+    #[DataProvider('leaguesWithPlayoffs')]
+    public function test_only_the_regular_season_roster_is_imported_and_the_archive_is_preserved(int $providerId, string $name): void
+    {
+        DB::table('leagues')->insert(['id' => 8, 'api_league_id' => $providerId, 'name' => $name]);
+        foreach (range(11, 19) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}"]);
+        }
+        foreach (range(1, 9) as $home) {
+            DB::table('fixtures')->insert(['league_id' => 8, 'season' => 2026, 'round' => 'Regular Season - 1',
+                'home_team_id' => $home, 'away_team_id' => $home + 9, 'kick_off' => '2026-12-12', 'status_short' => 'FT']);
+        }
+        DB::table('fixtures')->insert(['league_id' => 8, 'season' => 2026, 'round' => 'Relegation Round',
+            'home_team_id' => 1, 'away_team_id' => 19, 'kick_off' => '2026-12-13', 'status_short' => 'FT']);
+        DB::table('standings')->insert(['league_id' => 8, 'season' => 2025, 'team_id' => 1, 'points' => 89]);
+        $before = $this->snapshot();
+        $valid = $this->response($providerId, 18);
+        $incomplete = $valid;
+        array_pop($incomplete['response'][0]['league']['standings'][0]);
+        Http::fakeSequence()->push($incomplete)->push($valid);
+        $this->artisan("sync:standings --league={$providerId}")->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+        $this->artisan("sync:standings --league={$providerId}")->assertSuccessful();
+        $this->assertEquals($before, array_slice($this->snapshot(), 0, count($before)));
+        $this->assertSame(18, DB::table('standings')->where(['league_id' => 8, 'season' => 2026])->count());
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $r) => $r->url() === "https://v3.football.api-sports.io/standings?league={$providerId}&season=2026");
+    }
+
+    public function test_january_refresh_updates_page_keeps_archives_and_an_identical_retry_preserves_timestamps(): void
+    {
+        $archive = $this->snapshot();
+        $payload = $this->response();
+        $payload['response'][0]['league']['standings'][0] = array_reverse($payload['response'][0]['league']['standings'][0]);
+        Http::fake(fn () => Http::response($payload));
+        $this->get('/liga/premijer-liga-bih')->assertOk()->assertSee('Prikazan je arhivski poredak.');
+        $this->artisan('sync:standings')->assertSuccessful();
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $r) => $r->url() === 'https://v3.football.api-sports.io/standings?league=315&season=2026');
+        Http::assertSentCount(1);
+        $first = $this->snapshot();
+        $this->assertCount(21, $first);
+        $this->assertEquals($archive, array_slice($first, 0, count($archive)));
+        $this->get('/liga/premijer-liga-bih')->assertOk()->assertSee('Poredak klubova Premijer lige BiH za sezonu 2026/27')
+            ->assertDontSee('Prikazan je arhivski poredak.');
+        $this->travel(1)->day();
+        $this->artisan('sync:standings --league=315')->assertSuccessful();
+        $this->assertEquals($first, $this->snapshot());
+    }
+
+    public static function invalidResponses(): array
+    {
+        return [
+            'wrong competition' => ['response.0.league.id', 210], 'wrong season' => ['response.0.league.season', 2025],
+            'wrong parameters' => ['parameters.season', '2027'], 'partial response' => ['paging.total', 2],
+            'wrong roster' => ['response.0.league.standings.0.8.team.id', 211],
+            'duplicate club' => ['response.0.league.standings.0.8.team.id', 210],
+            'duplicate rank' => ['response.0.league.standings.0.8.rank', 10], 'empty table' => ['response.0.league.standings', [[]]],
+            'missing club' => ['response.0.league.standings.0.9', null],
+            'missing venue stats' => ['response.0.league.standings.0.8.home.goals', null],
+        ];
+    }
+
+    #[DataProvider('invalidResponses')]
+    public function test_bad_response_preserves_last_table_and_archive(string $key, mixed $value): void
+    {
+        $payload = $this->response();
+        if ($value === null) {
+            Arr::forget($payload, $key);
+        } else {
+            data_set($payload, $key, $value);
+        }
+        DB::table('standings')->insert(['league_id' => 6, 'season' => 2026, 'team_id' => 10, 'points' => 20]);
+        $before = $this->snapshot();
+        Http::fake(fn () => Http::response($payload));
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        Http::assertSentCount(1);
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_late_database_error_rolls_back_every_change(): void
+    {
+        DB::statement("CREATE TRIGGER fail_write BEFORE INSERT ON standings WHEN NEW.team_id = 10 BEGIN SELECT RAISE(ABORT, 'test'); END");
+        $before = $this->snapshot();
+        Http::fake(fn () => Http::response($this->response()));
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_older_table_cannot_reverse_games_already_recorded(): void
+    {
+        DB::table('standings')->insert(['league_id' => 6, 'season' => 2026, 'team_id' => 10, 'played' => 2]);
+        $before = $this->snapshot();
+        Http::fake(fn () => Http::response($this->response()));
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_provider_failure_preserves_standings_without_probing_an_older_season(): void
+    {
+        $before = $this->snapshot();
+        Http::fake(fn () => Http::response([], 503));
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        Http::assertSentCount(1);
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_provider_must_cover_the_locally_completed_games_even_on_first_import(): void
+    {
+        DB::table('fixtures')->insert(['league_id' => 6, 'season' => 2026, 'home_team_id' => 9,
+            'away_team_id' => 10, 'kick_off' => '2027-01-06', 'status_short' => 'FT']);
+        $before = $this->snapshot();
+        Http::fake(fn () => Http::response($this->response()));
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_unbalanced_table_is_rejected_even_when_each_row_is_consistent(): void
+    {
+        $payload = $this->response();
+        $team = &$payload['response'][0]['league']['standings'][0][9];
+        $team['all']['goals']['against'] = $team['away']['goals']['against'] = 2;
+        $team['goalsDiff'] = -2;
+        $before = $this->snapshot();
+        Http::fake(fn () => Http::response($payload));
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_incomplete_local_roster_spends_no_provider_requests(): void
+    {
+        DB::table('fixtures')->where('season', 2026)->where('home_team_id', 2)->delete();
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        Http::assertNothingSent();
+    }
+
+    public function test_an_upcoming_season_alone_does_not_trigger_a_refresh(): void
+    {
+        DB::table('fixtures')->where('season', 2026)->delete();
+        $this->artisan('sync:standings --league=315')->assertFailed();
+        Http::assertNothingSent();
+    }
+
+    public function test_the_existing_hnl_pause_still_applies(): void
+    {
+        $before = $this->snapshot();
+        $this->artisan('sync:standings --league=210')->assertSuccessful();
+        Http::assertNothingSent();
+        $this->assertEquals($before, $this->snapshot());
+    }
+}

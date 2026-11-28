@@ -1,40 +1,49 @@
 <?php
+
 use App\Jobs\FetchLiveFixtures;
 use App\Jobs\FinalizeFinishedFixtures;
 use App\Jobs\FixZombieFixtures;
 use Illuminate\Support\Facades\Schedule;
 
-// Future calendar schedules are absent by default. Enabling this one gate also
-// unlocks the dedicated provider service path. All windows and dates are UTC.
+// Calendar recurrence requires the provider gate AND an explicit window flag.
+// All window flags default off. All windows and dates are UTC.
 if (config('api_football.calendar.enabled', false)) {
-    // D+0 and D+1 at 00:00, 06:00, 12:00 and 18:00 UTC: 8 logical calls/day.
-    Schedule::command('sync:fixture-calendar --window=near')
-        ->cron('0 */6 * * *')
-        ->timezone('UTC')
-        ->name('fixture-calendar-near')
-        ->withoutOverlapping(180);
+    if (config('api_football.calendar.schedule.near', false)) {
+        // D+0 and D+1 at 00:00, 06:00, 12:00 and 18:00 UTC: 8 logical calls/day.
+        Schedule::command('sync:fixture-calendar --window=near')
+            ->cron('0 */6 * * *')
+            ->timezone('UTC')
+            ->name('fixture-calendar-near')
+            ->withoutOverlapping(180);
+    }
 
-    // D+2 through D+7 at 06:30 UTC: 6 logical calls/day.
-    Schedule::command('sync:fixture-calendar --window=week')
-        ->dailyAt('06:30')
-        ->timezone('UTC')
-        ->name('fixture-calendar-week')
-        ->withoutOverlapping(180);
+    if (config('api_football.calendar.schedule.week', false)) {
+        // D+2 through D+7 at 06:30 UTC: 6 logical calls/day.
+        Schedule::command('sync:fixture-calendar --window=week')
+            ->dailyAt('06:30')
+            ->timezone('UTC')
+            ->name('fixture-calendar-week')
+            ->withoutOverlapping(180);
+    }
 
-    // D+8 through D+30 Wednesdays at 03:15 UTC: 23 logical calls/week.
-    Schedule::command('sync:fixture-calendar --window=month')
-        ->weeklyOn(
-            (int) config('api_football.calendar.weekly_day', 3),
-            (string) config('api_football.calendar.weekly_time', '03:15'),
-        )
-        ->timezone('UTC')
-        ->name('fixture-calendar-month')
-        ->withoutOverlapping(180);
+    if (config('api_football.calendar.schedule.month', false)) {
+        // D+8 through D+30 Wednesdays at 03:15 UTC: 23 logical calls/week.
+        Schedule::command('sync:fixture-calendar --window=month')
+            ->weeklyOn(
+                (int) config('api_football.calendar.weekly_day', 3),
+                (string) config('api_football.calendar.weekly_time', '03:15'),
+            )
+            ->timezone('UTC')
+            ->name('fixture-calendar-month')
+            ->withoutOverlapping(180);
+    }
 }
 
 // ✅ ACTIVE — Fetch live football scores every 30 seconds (~2,880/day)
 Schedule::job(new FetchLiveFixtures)
-    ->everyThirtySeconds();
+    ->everyThirtySeconds()
+    ->name('api-football-live-poll')
+    ->withoutOverlapping(2);
 
 // ✅ ACTIVE — Finalize fixtures stuck in 2H/ET after 15+ min (FT cleanup)
 Schedule::job(new FinalizeFinishedFixtures)
@@ -42,9 +51,9 @@ Schedule::job(new FinalizeFinishedFixtures)
     ->withoutOverlapping();
 
 // ✅ ACTIVE — sync:standings daily at 04:30 (~14 API calls, all leagues)
-Schedule::command("sync:standings")
-    ->dailyAt("04:30")
-    ->name("sync-standings")
+Schedule::command('sync:standings')
+    ->dailyAt('04:30')
+    ->name('sync-standings')
     ->withoutOverlapping();
 
 // ✅ ACTIVE — Zombie watcher: re-fetches all fixtures >3h old not in final status
@@ -118,18 +127,18 @@ Schedule::job(new FixZombieFixtures)
 
 // Schedule::command('sync:basketball')->hourly()->name('basketball-hourly');
 
-//// ──────────────────────────────────────────────────────────────────────────────
-//// TENNIS — already paused
-//// ──────────────────────────────────────────────────────────────────────────────
-//Schedule::call(function() {
+// // ──────────────────────────────────────────────────────────────────────────────
+// // TENNIS — already paused
+// // ──────────────────────────────────────────────────────────────────────────────
+// Schedule::call(function() {
 //    $liveStatuses = ['In Play','1st Set','2nd Set','3rd Set','4th Set','5th Set','Break Time'];
 //    $hasLive = \App\Models\TennisMatch::whereIn('status', $liveStatuses)->exists();
 //    if ($hasLive) {
 //        \Illuminate\Support\Facades\Artisan::call('sync:tennis');
 //    }
-//})->everyFifteenMinutes()->name('tennis-live-check');
+// })->everyFifteenMinutes()->name('tennis-live-check');
 //
-//Schedule::command('sync:tennis')->hourly()->name('tennis-hourly');
+// Schedule::command('sync:tennis')->hourly()->name('tennis-hourly');
 
 // ❌ PAUSED — fix stuck fixtures every 30 min
 // Schedule::command('sync:fix-stuck')

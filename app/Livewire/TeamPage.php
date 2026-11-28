@@ -3,6 +3,7 @@ namespace App\Livewire;
 
 use App\Models\Fixture;
 use App\Models\Team;
+use App\Support\MatchRoute;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -25,24 +26,25 @@ class TeamPage extends Component
         $teamId = $this->team->id;
 
         // Last 5 finished matches (regardless of date)
-        $this->fixtures = Fixture::with(['homeTeam', 'awayTeam', 'score', 'league'])
+        $results = Fixture::with(['homeTeam', 'awayTeam', 'score', 'league'])
             ->where(fn($q) => $q->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId))
             ->whereIn('status_short', ['FT','AET','PEN'])
             ->orderBy('kick_off', 'desc')
             ->take(5)
-            ->get()
-            ->map(fn($f) => $this->mapFixture($f))
-            ->toArray();
+            ->get();
 
         // Next 5 upcoming matches (regardless of date)
-        $this->upcoming = Fixture::with(['homeTeam', 'awayTeam', 'league'])
+        $upcoming = Fixture::with(['homeTeam', 'awayTeam', 'league'])
             ->where(fn($q) => $q->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId))
             ->whereIn('status_short', ['NS','TBD'])
             ->orderBy('kick_off')
             ->take(5)
-            ->get()
-            ->map(fn($f) => $this->mapFixture($f))
-            ->toArray();
+            ->get();
+
+        $paths = MatchRoute::pathsFor($results->concat($upcoming));
+        $map = fn (Fixture $f) => $this->mapFixture($f) + ['match_url' => $paths->get($f->id)];
+        $this->fixtures = $results->map($map)->all();
+        $this->upcoming = $upcoming->map($map)->all();
     }
 
     protected function mapFixture(Fixture $f): array

@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Fixture;
+use App\Models\League;
+use App\Models\Standing;
+use App\Models\Team;
+use App\Support\FootballFixtureStatus;
+use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\DB;
+use UnexpectedValueException;
+
+final class LeagueStandingsSync
+{
+    public const CLUB_COUNTS = [315 => 10, 78 => 18, 61 => 18];
+
+    public function __construct(private readonly ApiFootballService $api) {}
+
+    // The deployed client returns only the response list. Retain its original
+    // envelope for the duration of this import so paging and parameters can also be checked.
+    public static function observeResponse(ResponseReceived $event): void
+    {
+        $target = Context::getHidden('league_standings_request');
+        if ($target !== null && $event->request->method() === 'GET'
+            && $event->request->url() === $target && $event->response->successful()) {
+            Context::addHidden('league_standings_envelope', $event->response->json());
+        }
+    }
+
+    public function sync(int $providerLeague): int
+    {
+        // Lock before fetching so overlapping runs cannot publish in reverse order.
+        // A database retry would make another provider request.
+        return DB::transaction(function () use ($providerLeague): int {
+            $league = League::where('api_league_id', $providerLeague)->lockForUpdate()->firstOrFail();
+            $fixtures = Fixture::where('league_id', $league->id);
+            // The German and French relegation play-offs include a second-tier club.
+            if (in_array($providerLeague, [78, 61], true)) {
+                $fixtures->where('round', 'like', 'Regular Season - %');
+            }
+            $now = now('UTC');
+            $season = (clone $fixtures)->whereBetween('kick_off', [$now->copy()->subDays(45), $now])
+                ->whereBetween('season', [$now->year - 1, $now->year])->max('season');
+            if ($season === null) {
+                throw new UnexpectedValueException('No recent fixtures identify the season.');
+            }
+            $season = (int) $season;
+            $fixtures->where('season', $season);
+            $participants = (clone $fixtures)->select('home_team_id')
+                ->union((clone $fixtures)->select('away_team_id'));
+            $teams = Team::whereIn('id', $participants)->pluck('id', 'api_team_id')->all();
+            if (count($teams) !== self::CLUB_COUNTS[$providerLeague]) {
+                throw new UnexpectedValueException('Fixtures do not identify the expected league roster.');
+            }
+            $finished = (clone $fixtures)->whereIn('status_short', FootballFixtureStatus::COMPLETED)
+                ->where('kick_off', '<=', $now)->get(['home_team_id', 'away_team_id']);
+            $games = $finished->pluck('home_team_id')->concat($finished->pluck('away_team_id'))->countBy();
+
+            $stored = Standing::where('league_id', $league->id)->where('season', $season)
+                ->lockForUpdate()->get()->keyBy('team_id');
+            if ($stored->keys()->diff(array_values($teams))->isNotEmpty()) {
+                throw new UnexpectedValueException('Stored standings contain a club outside the fixture roster.');
+            }
+            $rows = $this->fetchTable($providerLeague, $season, $teams);
+            foreach ($rows as $teamId => $values) {
+                $row = $stored->get($teamId) ?? new Standing(['league_id' => $league->id, 'season' => $season, 'team_id' => $teamId]);
+                if ($values['played'] < max($row->played ?? 0, $games->get($teamId, 0))) {
+                    throw new UnexpectedValueException('standings trail recorded games for club '.$teamId.'.');
+                }
+                $row->fill($values);
+                if ($row->isDirty() && ! $row->save()) {
+                    throw new \RuntimeException('standings write was cancelled.');
+                }
+            }
+
+            return $season;
+        }, 1);
+    }
+
+    private function fetchTable(int $providerLeague, int $season, array $teams): array
+    {
+        $query = http_build_query(['league' => $providerLeague, 'season' => $season]);
+        $target = rtrim(config('api_football.base_url'), '/').'/standings?'.$query;
+
+        return Context::scope(function () use ($providerLeague, $season, $teams): array {
+            $response = $this->api->getStandings($providerLeague, $season);
+            $envelope = Context::getHidden('league_standings_envelope');
+            if ($response === [] || ! is_array($envelope) || ($envelope['response'] ?? null) !== $response) {
+                throw new UnexpectedValueException('The provider returned no complete standings.');
+            }
+
+            return $this->table($envelope, $providerLeague, $season, $teams);
+        }, hidden: ['league_standings_request' => $target, 'league_standings_envelope' => null]);
+    }
+
+    private function table(array $envelope, int $providerLeague, int $season, array $teams): array
+    {
+        $league = $envelope['response'][0]['league'] ?? [];
+        $groups = $league['standings'] ?? [];
+        if (($envelope['get'] ?? null) !== 'standings' || ($envelope['errors'] ?? null) !== []
+            || ! in_array($envelope['parameters']['league'] ?? null, [$providerLeague, (string) $providerLeague], true)
+            || ! in_array($envelope['parameters']['season'] ?? null, [$season, (string) $season], true)
+            || ($envelope['results'] ?? null) !== 1 || count($envelope['response'] ?? []) !== 1
+            || ($envelope['paging']['current'] ?? null) !== 1 || ($envelope['paging']['total'] ?? null) !== 1
+            || ($league['id'] ?? null) !== $providerLeague || ($league['season'] ?? null) !== $season
+            || ! is_array($groups) || array_keys($groups) !== [0] || ! is_array($groups[0])
+            || ! array_is_list($groups[0]) || count($groups[0]) !== self::CLUB_COUNTS[$providerLeague]) {
+            throw new UnexpectedValueException('Unexpected standings competition, season or table size.');
+        }
+
+        $mapped = [];
+        $ranks = [];
+        foreach ($groups[0] as $row) {
+            $apiId = $row['team']['id'] ?? null;
+            $rank = $row['rank'] ?? null;
+            if (! is_int($apiId) || ! isset($teams[$apiId]) || isset($mapped[$teams[$apiId]])
+                || ! is_int($rank) || $rank < 1 || $rank > self::CLUB_COUNTS[$providerLeague] || isset($ranks[$rank])) {
+                throw new UnexpectedValueException('standings contain an unexpected team or rank.');
+            }
+            $ranks[$rank] = true;
+            $values = ['rank' => $row['rank'], 'points' => $row['points'] ?? null, 'goal_diff' => $row['goalsDiff'] ?? null];
+            foreach (['all' => '', 'home' => 'home_', 'away' => 'away_'] as $scope => $prefix) {
+                $stats = $row[$scope] ?? [];
+                foreach (['played', 'win', 'draw', 'lose'] as $field) {
+                    $values[$prefix.$field] = $this->count($stats[$field] ?? null, 255);
+                }
+                foreach (['for', 'against'] as $field) {
+                    $values[$prefix.'goals_'.$field] = $this->count($stats['goals'][$field] ?? null, 65535);
+                }
+                if ($stats['played'] !== $stats['win'] + $stats['draw'] + $stats['lose']) {
+                    throw new UnexpectedValueException('games played disagree with results.');
+                }
+            }
+            foreach (['played', 'win', 'draw', 'lose', 'goals_for', 'goals_against'] as $field) {
+                if ($values[$field] !== $values['home_'.$field] + $values['away_'.$field]) {
+                    throw new UnexpectedValueException('overall and venue totals disagree.');
+                }
+            }
+            if (! is_int($values['points']) || $values['goal_diff'] !== $values['goals_for'] - $values['goals_against']) {
+                throw new UnexpectedValueException('points or goal difference is invalid.');
+            }
+            foreach (['form' => 10, 'description' => 255] as $field => $limit) {
+                $text = $row[$field] ?? null;
+                if ($text !== null && (! is_string($text) || mb_strlen($text) > $limit)) {
+                    throw new UnexpectedValueException('Invalid standing '.$field.'.');
+                }
+                $values[$field] = $text;
+            }
+            $mapped[$teams[$apiId]] = $values;
+        }
+
+        foreach (['played' => 'played', 'win' => 'lose', 'lose' => 'win', 'draw' => 'draw',
+            'goals_for' => 'goals_against', 'goals_against' => 'goals_for'] as $home => $away) {
+            if (array_sum(array_column($mapped, 'home_'.$home)) !== array_sum(array_column($mapped, 'away_'.$away))) {
+                throw new UnexpectedValueException('Home and away results do not balance across the table.');
+            }
+        }
+
+        return $mapped;
+    }
+
+    private function count(mixed $value, int $maximum): int
+    {
+        if (! is_int($value) || $value < 0 || $value > $maximum) {
+            throw new UnexpectedValueException('Missing or invalid numeric standing.');
+        }
+
+        return $value;
+    }
+}
