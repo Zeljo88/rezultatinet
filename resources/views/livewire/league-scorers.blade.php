@@ -55,7 +55,12 @@
         </h2>
         @if(empty($scorers))
             <div class="px-4 py-8 text-center text-gray-500">
-                <p>Nema dostupnih podataka o strijelcima.</p>
+                @if($slug === 'hnl')
+                    <p>Još nemamo potvrđene podatke o strijelcima za ovu sezonu.</p>
+                    <a class="mt-2 inline-block text-[#CCFF00] hover:underline" href="https://hnl.hr/statistika/strijelci/">Službena lista strijelaca SuperSport HNL-a</a>
+                @else
+                    <p>Nema dostupnih podataka o strijelcima.</p>
+                @endif
             </div>
         @else
             <div class="overflow-x-auto">

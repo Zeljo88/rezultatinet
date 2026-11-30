@@ -3,6 +3,7 @@ namespace App\Livewire;
 
 use App\Models\League;
 use App\Models\PlayerStat;
+use App\Support\LeagueSeason;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -54,7 +55,13 @@ class LeagueScorers extends Component
 
     protected function loadScorers(): void
     {
-        $season = $this->league->current_season ?? (now()->month < 8 ? now()->year - 1 : now()->year);
+        $season = $this->slug === 'hnl'
+            ? LeagueSeason::recentStart($this->league)
+            : ($this->league->current_season ?? (now()->month < 8 ? now()->year - 1 : now()->year));
+        if ($season === null) {
+            $this->scorers = [];
+            return;
+        }
 
         $this->scorers = PlayerStat::with('player')
             ->where('league_id', $this->league->id)
@@ -80,6 +87,9 @@ class LeagueScorers extends Component
 
     protected function seasonLabel(): string
     {
+        if ($this->slug === 'hnl') {
+            return LeagueSeason::format(LeagueSeason::recentStart($this->league));
+        }
         $s = (int) ($this->league->current_season ?? date('Y'));
         return $s . '/' . substr((string)($s + 1), -2);
     }
@@ -88,7 +98,6 @@ class LeagueScorers extends Component
     {
         $leagueName    = $this->league->name;
         $slug          = $this->slug;
-        $season        = $this->seasonLabel();
         $strijelciUrl  = "https://rezultati.net/liga/{$slug}/strijelci";
         $leagueUrl     = "https://rezultati.net/liga/{$slug}";
 
@@ -113,6 +122,9 @@ class LeagueScorers extends Component
         $season      = $this->seasonLabel();
         $metaTitle   = "{$leagueName} {$season} Strijelci — Lista Strijelaca | rezultati.net";
         $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi, asistencije i statistike svih igrača na rezultati.net.";
+        if ($this->slug === 'hnl' && !$this->scorers) {
+            $metaDescription = "HNL {$season} — dostupnost podataka o strijelcima i službena lista.";
+        }
         $canonicalUrl = url("/liga/{$this->slug}/strijelci");
 
         return view('livewire.league-scorers', [

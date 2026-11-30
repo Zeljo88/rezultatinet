@@ -28,7 +28,7 @@
                 <h1 class="text-xl font-black text-white">
                     {{ $leagueName }} Raspored {{ $season }}
                 </h1>
-                <p class="text-sm text-gray-400 mt-1">Sljedeće i prethodne utakmice u {{ $leagueName }} sezoni {{ $season }}.</p>
+                <p class="text-sm text-gray-400 mt-1">Sljedeće i prethodne utakmice · {{ $season }} · lokalno vrijeme u Zagrebu.</p>
             </div>
         </div>
         {{-- Sub-page navigation --}}
@@ -58,7 +58,7 @@
         @else
             <div class="divide-y divide-[#2a2a2a]">
                 @foreach($upcomingFixtures as $f)
-                <div class="flex items-center gap-3 px-4 py-3 hover:bg-[#222] transition">
+                <a href="{{ $f['match_url'] }}" class="flex items-center gap-3 px-4 py-3 hover:bg-[#222] transition">
                     {{-- Date/time --}}
                     <div class="flex-shrink-0 w-20 text-center">
                         <div class="text-xs text-gray-500">{{ \App\Support\MatchTime::local($f['kick_off'])->format('d.m.Y') }}</div>
@@ -88,7 +88,7 @@
                         @endif
                         <span class="text-sm font-semibold text-white truncate">{{ $f['away_team_name'] }}</span>
                     </div>
-                </div>
+                </a>
                 @endforeach
             </div>
         @endif
@@ -104,15 +104,7 @@
         @else
             <div class="divide-y divide-[#2a2a2a]">
                 @foreach($recentFixtures as $f)
-                @php
-                    $homeSlug = $f['home_team_slug'] ?? '';
-                    $awaySlug = $f['away_team_slug'] ?? '';
-                    $dateStr  = $f['kick_off'] ? \Carbon\Carbon::parse($f['kick_off'])->format('d-m-Y') : null;
-                    $matchUrl = ($homeSlug && $awaySlug && $dateStr)
-                        ? "/utakmica/{$homeSlug}-vs-{$awaySlug}-{$dateStr}"
-                        : null;
-                @endphp
-                <a href="{{ $matchUrl ?? '#' }}" class="flex items-center gap-3 px-4 py-3 hover:bg-[#222] transition {{ $matchUrl ? '' : 'cursor-default' }}">
+                <a href="{{ $f['match_url'] }}" class="flex items-center gap-3 px-4 py-3 hover:bg-[#222] transition">
                     {{-- Date --}}
                     <div class="flex-shrink-0 w-20 text-center">
                         <div class="text-xs text-gray-500">{{ \App\Support\MatchTime::local($f['kick_off'])->format('d.m.Y') }}</div>

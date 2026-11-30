@@ -58,7 +58,7 @@
             @foreach([
                 ['key' => 'selected', 'title' => 'Odabrani period', 'rows' => $fixtures],
                 ['key' => 'recent', 'title' => 'Posljednjih 5 dostupnih rezultata', 'rows' => $seoRecent],
-                ['key' => 'upcoming', 'title' => 'Narednih 5 zakazanih utakmica', 'rows' => $seoUpcoming],
+                ['key' => 'upcoming', 'title' => 'Sljedeće zakazane utakmice', 'rows' => $seoUpcoming],
             ] as $section)
                 @if($section['key'] !== 'selected' || !empty($section['rows']))
                 <section data-hnl-section="{{ $section['key'] }}" class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
@@ -101,6 +101,9 @@
                                 @if($scoreTimes->count() !== count($seoRecent)) Vrijeme zadnje izmjene {{ $scoreTimes->isEmpty() ? 'nije dostupno' : 'nije dostupno za sve rezultate' }}.@endif
                             </p>
                         @endif
+                    @endif
+                    @if($section['key'] === 'upcoming')
+                        <a class="block px-4 py-3 text-sm text-[#CCFF00] hover:underline" href="/liga/hnl/raspored">Raspored i svi dostupni rezultati HNL-a</a>
                     @endif
                 </section>
                 @endif
