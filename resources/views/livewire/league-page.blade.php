@@ -183,13 +183,13 @@
         <nav aria-label="Sadržaj lige" class="flex flex-wrap gap-5 mb-4 text-sm font-semibold text-[#CCFF00]">
             <a href="#tablica" class="hover:underline">Tablica</a>
             <a href="#utakmice" class="hover:underline">Utakmice</a>
-            @if($slug === 'premijer-liga-bih')
+            @if(in_array($slug, ['premijer-liga-bih', 'la-liga'], true))
                 <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
-                @if(!empty($bihArchiveUrl))
-                    @if($bihArchive ?? false)
+                @if(!empty($tableArchiveUrl))
+                    @if($showTableArchive ?? false)
                         <a href="{{ route('league.page', ['slug' => $slug]) }}#tablica" class="hover:underline">Aktualna tablica</a>
                     @else
-                        <a href="{{ $bihArchiveUrl }}#tablica" class="hover:underline">Konačna tablica 2025/26</a>
+                        <a href="{{ $tableArchiveUrl }}#tablica" class="hover:underline">Konačna tablica 2025/26</a>
                     @endif
                 @endif
             @elseif(!empty($regionalLeague))

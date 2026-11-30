@@ -137,6 +137,47 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $this->assertEquals($first, $this->snapshot());
     }
 
+    public function test_la_liga_requires_twenty_current_clubs_and_keeps_the_public_archive(): void
+    {
+        DB::table('leagues')->insert(['id' => 8, 'api_league_id' => 140, 'name' => 'La Liga']);
+        foreach (range(11, 20) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}", 'slug' => "klub-{$id}"]);
+        }
+        foreach (range(1, 20) as $id) {
+            DB::table('standings')->insert(['league_id' => 8, 'season' => 2025, 'team_id' => $id, 'rank' => $id, 'points' => 90 - $id]);
+        }
+        foreach ([2025 => '2026-05-20', 2026 => '2026-12-12'] as $season => $date) {
+            foreach (range(1, 10) as $id) {
+                DB::table('fixtures')->insert(['league_id' => 8, 'season' => $season, 'home_team_id' => $id,
+                    'away_team_id' => 10 + $id, 'kick_off' => $date, 'status_short' => 'FT']);
+            }
+        }
+        $before = $this->snapshot();
+        $payload = $this->response(140, 20);
+        $partial = $payload;
+        array_pop($partial['response'][0]['league']['standings'][0]);
+        Http::fakeSequence()->push($partial)->push($payload)->push($payload);
+
+        $this->get('/liga/la-liga')->assertOk()->assertSee('Prikazan je arhivski poredak.');
+        $this->artisan('sync:standings --league=140')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+        $this->artisan('sync:standings --league=140')->assertSuccessful();
+        $after = $this->snapshot();
+        $this->assertCount(count($before) + 20, $after);
+        $this->assertEquals($before, array_slice($after, 0, count($before)));
+
+        $this->get('/liga/la-liga')->assertOk()->assertSee('Poredak klubova La Lige za sezonu 2026/27')->assertDontSee('Prikazan je arhivski poredak.');
+        $this->get('/liga/la-liga?sezona=2025')->assertOk()->assertSee('Poredak klubova La Lige za sezonu 2025/26')->assertSee('Konačni poredak');
+        $this->get('/liga/la-liga/tablica')->assertStatus(301)->assertRedirect('/liga/la-liga');
+        $this->get('/tablica/la-liga')->assertStatus(301)->assertRedirect('/liga/la-liga');
+
+        $this->travel(1)->day();
+        $this->artisan('sync:standings --league=140')->assertSuccessful();
+        $this->assertEquals($after, $this->snapshot());
+        Http::assertSentCount(3);
+        Http::assertNotSent(fn (Request $r) => $r->url() !== 'https://v3.football.api-sports.io/standings?league=140&season=2026');
+    }
+
     public static function invalidResponses(): array
     {
         return [
