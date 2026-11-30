@@ -1,5 +1,6 @@
 <?php
 use Illuminate\Support\Facades\Route;
+use App\Support\FootballFixtureStatus;
 use App\Support\MatchRoute;
 use App\Support\SitemapLeaguePolicy;
 use App\Livewire\MatchDetail;
@@ -239,15 +240,17 @@ Route::get('/sitemap-blog.xml', function () {
 // SITEMAP: MATCHES (recent 30d + next 7d)
 // ─────────────────────────────────────────
 Route::get('/sitemap-matches.xml', function () {
-    $from = now()->subDays(30);
-    $to   = now()->addDays(7);
+    $now = now()->toImmutable();
+    $from = $now->subDays(30);
+    $to   = $now->addDays(7);
 
     $fixtures = \App\Models\Fixture::with(['homeTeam', 'awayTeam'])
         ->whereBetween('kick_off', [$from, $to])
         ->whereNotNull('home_team_id')
         ->whereNotNull('away_team_id')
         ->select(['id', 'home_team_id', 'away_team_id', 'kick_off', 'status_short', 'updated_at'])
-        ->get();
+        ->get()
+        ->reject(fn ($fixture) => FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, $now));
 
     $fixtures = MatchRoute::filterRoutableSitemapFixtures($fixtures);
 

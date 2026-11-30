@@ -157,17 +157,12 @@ class MatchDetail extends Component
     /**
      * Build meta description according to match state.
      */
-    protected function buildMetaDescription(): string
+    protected function buildMetaDescription(?string $notice): string
     {
         $homeTeam  = $this->fixture->homeTeam?->name ?? '';
         $awayTeam  = $this->fixture->awayTeam?->name ?? '';
-        $liga      = $this->fixture->league?->name ?? '';
-
-        if ($this->isFinished()) {
-            $golA    = $this->fixture->score?->home_fulltime ?? $this->fixture->score?->goals_home ?? '?';
-            $golB    = $this->fixture->score?->away_fulltime ?? $this->fixture->score?->goals_away ?? '?';
-            $rezultat = "{$golA}:{$golB}";
-            return "Pratite live rezultat utakmice {$homeTeam} vs {$awayTeam}. Statistike, sastavi i detalji utakmice na rezultati.net.";
+        if ($notice !== null) {
+            return "{$homeTeam} – {$awayTeam}. {$notice}";
         }
 
         return "Pratite live rezultat utakmice {$homeTeam} vs {$awayTeam}. Statistike, sastavi i detalji utakmice na rezultati.net.";
@@ -249,13 +244,23 @@ class MatchDetail extends Component
     public function render()
     {
         $canonicalUrl = $this->getCanonicalUrl();
+        $status = FootballFixtureStatus::normalize($this->fixture->status_short);
+        $overdue = FootballFixtureStatus::isOverdue($status, $this->fixture->kick_off, now());
+        $matchNotice = match (true) {
+            $overdue => 'Rezultat utakmice još nije potvrđen.',
+            $status === 'PST' => 'Utakmica je odgođena.',
+            $status === 'TBD' => 'Termin utakmice još nije potvrđen.',
+            default => null,
+        };
 
         return view('livewire.match-detail', [
             'canonicalUrl' => $canonicalUrl,
+            'matchNotice' => $matchNotice,
+            'overdue' => $overdue,
         ])
             ->layout('layouts.app', [
                 'metaTitle'       => $this->buildMetaTitle(),
-                'metaDescription' => $this->buildMetaDescription(),
+                'metaDescription' => $this->buildMetaDescription($matchNotice),
                 'ogImage'         => null,
                 'schemaBlocks'    => $this->buildSchemaBlocks(),
                 'canonicalUrl'    => $canonicalUrl,

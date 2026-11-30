@@ -2,8 +2,12 @@
 
 namespace App\Support;
 
+use Carbon\CarbonInterface;
+
 final class FootballFixtureStatus
 {
+    public const PENDING = ['NS', 'TBD'];
+
     /** @var list<string> */
     public const COMPLETED = ['FT', 'AET', 'PEN', 'AWD', 'WO'];
 
@@ -41,6 +45,12 @@ final class FootballFixtureStatus
     public static function isCancelled(?string $status): bool
     {
         return in_array(self::normalize($status), self::CANCELLED, true);
+    }
+
+    public static function isOverdue(?string $status, ?CarbonInterface $kickOff, CarbonInterface $now): bool
+    {
+        return in_array(self::normalize($status), self::PENDING, true)
+            && $kickOff !== null && $kickOff->lt($now->avoidMutation()->subHours(24));
     }
 
     /** Reject stale pre-match/earlier-phase live payloads against the locked row. */

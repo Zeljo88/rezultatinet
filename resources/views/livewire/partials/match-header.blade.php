@@ -30,7 +30,7 @@
                 @if($score && $score->home_halftime !== null && !in_array($fixture->status_short, ['1H', 'NS']))
                     <span class="block text-xs text-gray-500 mt-1">Poluvrijeme: {{ $score->home_halftime }} - {{ $score->away_halftime }}</span>
                 @endif
-            @else
+            @elseif(empty($matchNotice))
                 <span class="block text-3xl font-black text-gray-500">{{ \App\Support\MatchTime::local($fixture->kick_off)->format('H:i') }}</span>
             @endif
             <span class="block mt-2">
@@ -42,7 +42,7 @@
                     <span class="text-yellow-400 text-sm font-bold">Poluvrijeme</span>
                 @elseif($isFT)
                     <span class="text-gray-400 text-sm">Kraj utakmice</span>
-                @else
+                @elseif(empty($matchNotice))
                     <span class="text-gray-500 text-xs">{{ \App\Support\MatchTime::local($fixture->kick_off)->format('d.m.Y') }}</span>
                 @endif
             </span>
@@ -58,4 +58,13 @@
             @endif
         </span>
     </h1>
+    @if(!empty($matchNotice))
+        <p class="mt-4 text-center text-sm font-semibold text-gray-200">{{ $matchNotice }}</p>
+        @if(!empty($overdue))
+            @php
+                $kickoff = \App\Support\MatchTime::local($fixture->kick_off);
+            @endphp
+            <p class="mt-1 text-center text-xs text-gray-400">Zabilježeni termin <time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y. H:i') }}</time> po zagrebačkom vremenu</p>
+        @endif
+    @endif
 </div>

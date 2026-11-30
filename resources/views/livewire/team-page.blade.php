@@ -10,6 +10,48 @@
         </div>
     </div>
 
+    @if($hnl ?? null)
+        <section aria-labelledby="hnl-klub" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
+            <h2 id="hnl-klub" class="text-lg font-bold text-white">HNL {{ $hnl['season'] }}</h2>
+            <div class="grid gap-4 sm:grid-cols-2 my-4">
+                <div>
+                    <h3 class="text-sm font-semibold text-gray-300 mb-1">Sljedeća utakmica HNL-a</h3>
+                    @if($next = $hnl['next'])
+                        @php
+                            $kickoff = \App\Support\MatchTime::local($next['kick_off']);
+                        @endphp
+                        <a href="{{ route('match.detail', $next['id']) }}" class="font-semibold text-[#CCFF00] hover:underline">{{ $next['home_team_name'] }} – {{ $next['away_team_name'] }}</a>
+                        <p class="text-sm text-gray-400 mt-1"><time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y. H:i') }}</time> po zagrebačkom vremenu</p>
+                    @else
+                        <p class="text-sm text-gray-400">Trenutačno nema potvrđene sljedeće utakmice HNL-a.</p>
+                    @endif
+                </div>
+                <div>
+                    <h3 class="text-sm font-semibold text-gray-300 mb-1">Poredak u HNL-u</h3>
+                    <p class="text-sm text-white">{{ $hnl['standing']->rank }}. mjesto · Bodovi {{ $hnl['standing']->points }} · Odigrano {{ $hnl['standing']->played }}</p>
+                    <a href="{{ $hnl['table_url'] }}" class="text-sm text-[#CCFF00] hover:underline">Cijela tablica HNL-a</a>
+                </div>
+            </div>
+            <h3 class="text-sm font-semibold text-gray-300 mb-1">Posljednjih pet rezultata u HNL-u</h3>
+            <ul class="divide-y divide-[#2a2a2a]">
+                @forelse($hnl['results'] as $result)
+                    @php
+                        $kickoff = \App\Support\MatchTime::local($result['kick_off']);
+                    @endphp
+                    <li>
+                        <a href="{{ $result['match_url'] }}" class="flex flex-wrap items-baseline justify-between gap-x-4 py-2 text-sm text-white hover:text-[#CCFF00]">
+                            <span>{{ $result['home_team_name'] }} <strong>{{ $result['score_home'] }}–{{ $result['score_away'] }}</strong> {{ $result['away_team_name'] }}</span>
+                            <time class="text-xs text-gray-400" datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y.') }}</time>
+                        </a>
+                    </li>
+                @empty
+                    <li class="text-sm text-gray-400 py-2">Još nema dostupnih rezultata HNL-a za ovu sezonu.</li>
+                @endforelse
+            </ul>
+        </section>
+        <h2 class="text-lg font-bold text-white mb-3">Sva natjecanja</h2>
+    @endif
+
     {{-- Tabs --}}
     <div class="flex gap-2 mb-4">
         <button wire:click="setTab('results')" class="px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer {{ $tab === 'results' ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 hover:text-white border border-[#2a2a2a]' }}">

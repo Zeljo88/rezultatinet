@@ -8,14 +8,18 @@ use App\Models\Standing;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Support\HnlStandingsSplits;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 
 #[Layout('layouts.app')]
 class LeaguePage extends Component
 {
+    private const HNL_ARCHIVE_SEASON = 2025;
+
     private const TABLE_DISPLAY = [
         'premijer-liga-bih' => [
             'title' => 'Premijer liga BiH', 'subtitle' => 'WWIN liga Bosne i Hercegovine', 'genitive' => 'Premijer lige BiH',
@@ -37,6 +41,12 @@ class LeaguePage extends Component
     public string $tab = 'today';
     public string $view = 'fixtures'; // fixtures | standings
     public string $slug = '';
+
+    #[Locked]
+    public bool $hnlArchive = false;
+
+    #[Locked]
+    public string $hnlVenue = 'overall';
 
     // Request-local only: never trust a hydrated public season value.
     private ?string $recentSeasonLabel = null;
@@ -166,6 +176,14 @@ class LeaguePage extends Component
         $leagueId = $this->slugMap[$slug] ?? null;
         abort_if(!$leagueId, 404);
         $this->league = League::where('api_league_id', $leagueId)->firstOrFail();
+        if ($this->isHnl()) {
+            $this->hnlArchive = request()->query('sezona') === (string) self::HNL_ARCHIVE_SEASON;
+            $this->hnlVenue = match (request()->query('poredak')) {
+                'domaci' => 'home',
+                'gosti' => 'away',
+                default => 'overall',
+            };
+        }
         $this->loadFixtures();
         if (!$this->isHnl() && ! isset(self::TABLE_DISPLAY[$slug])) {
             $this->loadStandings();
@@ -235,19 +253,7 @@ class LeaguePage extends Component
     public function loadStandings(): void
     {
         if ($this->isHnl()) {
-            $this->standings = Standing::with('team')->where('league_id', 835)
-                ->where('season', $this->hnlSeason() ?? -1)->orderBy('rank')->orderBy('team_id')->orderBy('id')
-                ->get()->map(fn ($s) => array_merge($s->only([
-                    'team_id', 'rank', 'season', 'played', 'win', 'draw', 'lose', 'goals_for',
-                    'goals_against', 'goal_diff', 'points', 'updated_at',
-                ]), [
-                    // Keep the old public Livewire row contract for open tabs on rollback.
-                    'team_logo' => $s->team?->logo_url,
-                    'form' => $s->form,
-                    'description' => $s->description,
-                    'team_name' => $this->hnlTeamName($s->team?->name) ?: 'Naziv ekipe nije dostupan',
-                    'team_slug' => $this->hnlTeamName($s->team?->name) ? (trim($s->team?->slug ?? '') ?: null) : null,
-                ]))->all();
+            $this->standings = $this->hnlStandingRows($this->hnlSeason());
 
             return;
         }
@@ -279,6 +285,51 @@ class LeaguePage extends Component
 
     public function setTab(string $tab): void { $this->tab = $tab; $this->loadFixtures(); }
     public function setView(string $view): void { $this->view = $view; }
+
+    private function hnlStandingRows(?int $season): array
+    {
+        if ($season === null) {
+            return [];
+        }
+
+        return Standing::with('team')->where('league_id', $this->league->id)
+            ->where('season', $season)->orderBy('rank')->orderBy('team_id')->orderBy('id')
+            ->get()->map(fn (Standing $row) => $row->only([
+                'team_id', 'rank', 'season', 'played', 'win', 'draw', 'lose', 'goals_for',
+                'goals_against', 'goal_diff', 'points', 'updated_at', 'form', 'description',
+            ]) + [
+                'team_logo' => $row->team?->logo_url,
+                'team_name' => $this->hnlTeamName($row->team?->name) ?: 'Naziv ekipe nije dostupan',
+                'team_slug' => $this->hnlTeamName($row->team?->name) ? (trim($row->team?->slug ?? '') ?: null) : null,
+            ])->all();
+    }
+
+    private function hnlTable(): array
+    {
+        $season = $this->hnlSeason();
+        $archive = $this->hnlArchive && $season !== self::HNL_ARCHIVE_SEASON;
+        $venue = $archive ? 'overall' : $this->hnlVenue;
+        $rows = $archive ? $this->hnlStandingRows(self::HNL_ARCHIVE_SEASON) : $this->standings;
+        if ($venue !== 'overall' && $season !== null && $rows !== []) {
+            $rows = HnlStandingsSplits::rows($this->league->id, $season, $rows, $venue);
+        }
+
+        $archiveLabel = LeagueSeason::format(self::HNL_ARCHIVE_SEASON);
+        $seasonLabel = $archive ? $archiveLabel : $this->seasonLabel();
+        $archiveUrl = route('league.page', ['slug' => 'hnl', 'sezona' => self::HNL_ARCHIVE_SEASON]);
+
+        return [
+            'rows' => $rows,
+            'archive' => $archive,
+            'archiveLabel' => $archiveLabel,
+            'archiveUrl' => $archiveUrl,
+            'hasArchive' => $season !== self::HNL_ARCHIVE_SEASON && ($archive ? $rows !== [] : Standing::query()
+                ->where('league_id', $this->league->id)->where('season', self::HNL_ARCHIVE_SEASON)->exists()),
+            'anchor' => $archive || $season !== null ? 'tablica-'.str_replace('/', '-', $seasonLabel) : 'tablica-dostupnost',
+            'seasonLabel' => $seasonLabel,
+            'venue' => $venue,
+        ];
+    }
 
     /** Display a single recorded standings season with evidence of a past fixture. */
     private function seasonStandings(): Collection
@@ -602,11 +653,13 @@ class LeaguePage extends Component
 
     public function render()
     {
+        $hnlTable = null;
         if ($this->isHnl()) {
             if (!$this->hnlFixturesLoaded) {
                 $this->loadFixtures();
             }
             $this->loadStandings();
+            $hnlTable = $this->hnlTable();
         }
 
         $leagueName = $this->league->name;
@@ -620,6 +673,9 @@ class LeaguePage extends Component
             'premijer-liga-bih' => "Premijer liga BiH{$seasonTitle} — pratite live rezultate, tablicu, poredak i raspored na rezultati.net.",
         ];
         $metaTitle = $metaTitleOverrides[$this->slug] ?? "{$leagueName} Tablica{$seasonTitle} — Poredak i Rezultati | rezultati.net";
+        if ($hnlTable['archive'] ?? false) {
+            $metaTitle = "HNL Tablica {$hnlTable['archiveLabel']} — Konačni poredak | rezultati.net";
+        }
         $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
         $ogImage = $this->league->logo_url ?: null;
 
@@ -627,6 +683,7 @@ class LeaguePage extends Component
             'tableDisplay'     => self::TABLE_DISPLAY[$this->slug] ?? null,
             'seasonStandings'  => isset(self::TABLE_DISPLAY[$this->slug]) ? $this->seasonStandings() : null,
             'hnlFreshness'     => $this->isHnl() ? $this->hnlFreshness() : null,
+            'hnlTable'         => $hnlTable,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
             'seoDescription'   => $this->getSeoDescription(),
@@ -647,6 +704,7 @@ class LeaguePage extends Component
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $ogImage,
+            'canonicalUrl'    => ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : null,
             'schemaBlocks'    => $this->buildSchemaBlocks(),
         ]);
     }

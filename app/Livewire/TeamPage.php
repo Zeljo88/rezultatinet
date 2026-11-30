@@ -2,8 +2,13 @@
 namespace App\Livewire;
 
 use App\Models\Fixture;
+use App\Models\League;
+use App\Models\Standing;
 use App\Models\Team;
+use App\Support\FootballFixtureStatus;
+use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -23,21 +28,16 @@ class TeamPage extends Component
 
     public function loadFixtures(): void
     {
-        $teamId = $this->team->id;
-
-        // Last 5 finished matches (regardless of date)
-        $results = Fixture::with(['homeTeam', 'awayTeam', 'score', 'league'])
-            ->where(fn($q) => $q->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId))
+        $results = $this->teamFixtures()->with(['score', 'league'])
             ->whereIn('status_short', ['FT','AET','PEN'])
             ->orderBy('kick_off', 'desc')
             ->take(5)
             ->get();
 
-        // Next 5 upcoming matches (regardless of date)
-        $upcoming = Fixture::with(['homeTeam', 'awayTeam', 'league'])
-            ->where(fn($q) => $q->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId))
-            ->whereIn('status_short', ['NS','TBD'])
-            ->orderBy('kick_off')
+        $upcoming = $this->teamFixtures()->with('league')
+            ->whereIn('status_short', FootballFixtureStatus::PENDING)
+            ->where('kick_off', '>', now())
+            ->orderBy('kick_off')->orderBy('id')
             ->take(5)
             ->get();
 
@@ -47,9 +47,55 @@ class TeamPage extends Component
         $this->upcoming = $upcoming->map($map)->all();
     }
 
+    private function teamFixtures(): Builder
+    {
+        $teamId = $this->team->id;
+
+        return Fixture::with(['homeTeam', 'awayTeam'])
+            ->where(fn ($query) => $query->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId));
+    }
+
+    private function hnlSummary(): ?array
+    {
+        $league = League::where('api_league_id', 210)->first();
+        $season = $league ? LeagueSeason::recentStart($league) : null;
+        if ($season === null) {
+            return null;
+        }
+
+        $standing = Standing::where('league_id', $league->id)->where('season', $season)
+            ->where('team_id', $this->team->id)->first();
+        if (! $standing) {
+            return null;
+        }
+
+        $now = now();
+        $query = $this->teamFixtures()->where('league_id', $league->id)->where('season', $season);
+        $next = (clone $query)->where('status_short', 'NS')->where('kick_off', '>', $now)
+            ->orderBy('kick_off')->orderBy('id')->first();
+        $results = $query->with('score')->whereIn('status_short', FootballFixtureStatus::COMPLETED)
+            ->where('kick_off', '<=', $now)
+            ->whereHas('score', fn ($score) => $score
+                ->whereRaw('COALESCE(home_fulltime, goals_home) IS NOT NULL')
+                ->whereRaw('COALESCE(away_fulltime, goals_away) IS NOT NULL'))
+            ->orderByDesc('kick_off')->orderByDesc('id')->limit(5)->get();
+        $paths = MatchRoute::pathsFor($results);
+        $label = LeagueSeason::format($season);
+
+        return [
+            'season' => $label,
+            'standing' => $standing,
+            'table_url' => route('league.page', ['slug' => 'hnl']).'#tablica-'.str_replace('/', '-', $label),
+            'next' => $next ? $this->mapFixture($next) : null,
+            'results' => $results->map(fn (Fixture $fixture) => $this->mapFixture($fixture) + [
+                'match_url' => $paths->get($fixture->id),
+            ]),
+        ];
+    }
+
     protected function mapFixture(Fixture $f): array
     {
-        $isFT = in_array($f->status_short, ['FT','AET','PEN']);
+        $isFT = FootballFixtureStatus::isCompleted($f->status_short);
         $isHome = $f->home_team_id === $this->team->id;
 
         $sh = $isFT ? ($f->score?->home_fulltime ?? $f->score?->goals_home) : null;
@@ -104,7 +150,7 @@ class TeamPage extends Component
             json_encode($breadcrumb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT),
         ];
 
-        return view('livewire.team-page')
+        return view('livewire.team-page', ['hnl' => $this->hnlSummary()])
             ->layout('layouts.app', [
                 'metaTitle'       => $metaTitle,
                 'metaDescription' => $metaDescription,
