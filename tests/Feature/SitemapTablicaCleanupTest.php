@@ -31,11 +31,13 @@ class SitemapTablicaCleanupTest extends TestCase
         'serie-a' => 135,
         'bundesliga' => 78,
         'ligue-1' => 61,
-        'snl' => 172,
-        'prva-liga-crne-gore' => 394,
-        'superliga-kosova' => 351,
-        'prva-liga-makedonije' => 183,
+        'snl' => 373,
+        'prva-liga-crne-gore' => 355,
+        'superliga-kosova' => 664,
+        'prva-liga-makedonije' => 371,
     ];
+
+    private const COUNTRIES = [373 => 'Slovenia', 355 => 'Montenegro', 664 => 'Kosovo', 371 => 'Macedonia'];
 
     protected function setUp(): void
     {
@@ -53,6 +55,7 @@ class SitemapTablicaCleanupTest extends TestCase
             DB::table('leagues')->insert([
                 'api_league_id' => $apiLeagueId,
                 'name' => $slug,
+                'country' => self::COUNTRIES[$apiLeagueId] ?? null,
                 'current_season' => 2026,
                 'logo_url' => null,
             ]);
@@ -171,6 +174,7 @@ class SitemapTablicaCleanupTest extends TestCase
                 $table->id();
                 $table->unsignedBigInteger('api_league_id')->unique();
                 $table->string('name');
+                $table->string('country')->nullable();
                 $table->unsignedInteger('current_season')->nullable();
                 $table->string('logo_url')->nullable();
             });

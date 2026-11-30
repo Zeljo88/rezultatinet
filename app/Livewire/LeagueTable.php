@@ -3,7 +3,7 @@ namespace App\Livewire;
 
 use App\Models\League;
 use App\Models\Standing;
-use App\Models\PlayerStat;
+use App\Support\LeagueRoute;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
@@ -39,19 +39,12 @@ class LeagueTable extends Component
         'kup-hrvatska'        => 212,
         'kup-bosna'           => 314,
         'kup-srbija'          => 732,
-        'snl'                 => 172,
-        'prva-liga-crne-gore' => 394,
-        'superliga-kosova'    => 351,
-        'prva-liga-makedonije'=> 183,
     ];
 
     public function mount(string $slug): void
     {
         $this->slug = $slug;
-        $apiId = $this->slugMap[$slug] ?? null;
-        abort_if(!$apiId, 404);
-
-        $this->league = League::where('api_league_id', $apiId)->firstOrFail();
+        $this->league = LeagueRoute::resolve($slug, $this->slugMap[$slug] ?? null);
         $this->loadStandings();
     }
 

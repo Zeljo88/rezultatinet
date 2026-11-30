@@ -10,7 +10,7 @@
                     @if($league->logo_url)
                         <img src="{{ $league->logo_url }}" alt="" class="inline w-4 h-4 object-contain mr-1 align-middle" loading="lazy">
                     @endif
-                    {{ $league->name }}
+                    {{ $regionalLeague['title'] ?? $league->name }}
                 </a>
             </li>
             <li class="text-gray-600">/</li>
@@ -58,6 +58,9 @@
                 @if($slug === 'hnl')
                     <p>Još nemamo potvrđene podatke o strijelcima za ovu sezonu.</p>
                     <a class="mt-2 inline-block text-[#CCFF00] hover:underline" href="https://hnl.hr/statistika/strijelci/">Službena lista strijelaca SuperSport HNL-a</a>
+                @elseif(!empty($regionalLeague))
+                    <p>Nema dostupnih podataka o strijelcima za ovu sezonu.</p>
+                    <a class="mt-2 inline-block text-[#CCFF00] hover:underline" href="{{ $regionalLeague['source'] }}">{{ $regionalLeague['sourceLabel'] }}</a>
                 @else
                     <p>Nema dostupnih podataka o strijelcima.</p>
                 @endif

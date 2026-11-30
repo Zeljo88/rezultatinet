@@ -3,6 +3,7 @@ namespace App\Livewire;
 
 use App\Models\League;
 use App\Models\PlayerStat;
+use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
@@ -37,25 +38,18 @@ class LeagueScorers extends Component
         'kup-hrvatska'        => 212,
         'kup-bosna'           => 314,
         'kup-srbija'          => 732,
-        'snl'                 => 172,
-        'prva-liga-crne-gore' => 394,
-        'superliga-kosova'    => 351,
-        'prva-liga-makedonije'=> 183,
     ];
 
     public function mount(string $slug): void
     {
         $this->slug = $slug;
-        $apiId = $this->slugMap[$slug] ?? null;
-        abort_if(!$apiId, 404);
-
-        $this->league = League::where('api_league_id', $apiId)->firstOrFail();
+        $this->league = LeagueRoute::resolve($slug, $this->slugMap[$slug] ?? null);
         $this->loadScorers();
     }
 
     protected function loadScorers(): void
     {
-        $season = $this->slug === 'hnl'
+        $season = $this->usesFixtureSeason()
             ? LeagueSeason::recentStart($this->league)
             : ($this->league->current_season ?? (now()->month < 8 ? now()->year - 1 : now()->year));
         if ($season === null) {
@@ -87,16 +81,20 @@ class LeagueScorers extends Component
 
     protected function seasonLabel(): string
     {
-        if ($this->slug === 'hnl') {
+        if ($this->usesFixtureSeason()) {
             return LeagueSeason::format(LeagueSeason::recentStart($this->league));
         }
         $s = (int) ($this->league->current_season ?? date('Y'));
         return $s . '/' . substr((string)($s + 1), -2);
     }
 
-    protected function buildSchemaBlocks(): array
+    private function usesFixtureSeason(): bool
     {
-        $leagueName    = $this->league->name;
+        return $this->slug === 'hnl' || LeagueRoute::regional($this->slug) !== null;
+    }
+
+    protected function buildSchemaBlocks(string $leagueName): array
+    {
         $slug          = $this->slug;
         $strijelciUrl  = "https://rezultati.net/liga/{$slug}/strijelci";
         $leagueUrl     = "https://rezultati.net/liga/{$slug}";
@@ -118,24 +116,28 @@ class LeagueScorers extends Component
 
     public function render()
     {
-        $leagueName  = $this->league->name;
+        $regional = LeagueRoute::regional($this->slug);
+        $leagueName  = $regional['title'] ?? $this->league->name;
         $season      = $this->seasonLabel();
         $metaTitle   = "{$leagueName} {$season} Strijelci — Lista Strijelaca | rezultati.net";
         $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi, asistencije i statistike svih igrača na rezultati.net.";
         if ($this->slug === 'hnl' && !$this->scorers) {
             $metaDescription = "HNL {$season} — dostupnost podataka o strijelcima i službena lista.";
+        } elseif ($regional && !$this->scorers) {
+            $metaDescription = "{$leagueName} {$season} — dostupnost podataka o strijelcima.";
         }
         $canonicalUrl = url("/liga/{$this->slug}/strijelci");
 
         return view('livewire.league-scorers', [
             'season'     => $season,
             'leagueName' => $leagueName,
+            'regionalLeague' => $regional,
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
-            'schemaBlocks'    => $this->buildSchemaBlocks(),
+            'schemaBlocks'    => $this->buildSchemaBlocks($leagueName),
         ]);
     }
 }
