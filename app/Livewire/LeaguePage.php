@@ -5,6 +5,7 @@ use App\Models\Fixture;
 use App\Models\League;
 use App\Models\PlayerStat;
 use App\Models\Standing;
+use App\Services\LeagueStandingsSync;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ use Livewire\Attributes\Locked;
 class LeaguePage extends Component
 {
     private const HNL_ARCHIVE_SEASON = 2025;
-    private const BIH_ARCHIVE_SEASON = 2025;
+    private const TABLE_ARCHIVE_SEASON = 2025;
 
     private const TABLE_DISPLAY = [
         'premijer-liga-bih' => [
@@ -35,6 +36,10 @@ class LeaguePage extends Component
         'ligue-1' => [
             'title' => 'Ligue 1', 'subtitle' => 'Francuska · Nogomet', 'genitive' => 'francuske Ligue 1',
             'source' => 'https://ligue1.com/fr/competitions/ligue1mcdonalds/standings', 'sourceLabel' => 'Službena tablica Ligue 1',
+        ],
+        'la-liga' => [
+            'title' => 'La Liga', 'subtitle' => 'Španjolska · Nogomet', 'genitive' => 'La Lige',
+            'source' => 'https://www.laliga.com/laliga-easports/clasificacion', 'sourceLabel' => 'Službena tablica La Lige',
         ],
     ];
 
@@ -53,6 +58,9 @@ class LeaguePage extends Component
 
     #[Locked]
     public bool $bihArchive = false;
+
+    #[Locked]
+    public bool $laLigaArchive = false;
 
     // Request-local only: never trust a hydrated public season value.
     private ?string $recentSeasonLabel = null;
@@ -185,7 +193,9 @@ class LeaguePage extends Component
                 default => 'overall',
             };
         }
-        $this->bihArchive = $slug === 'premijer-liga-bih' && request()->query('sezona') === (string) self::BIH_ARCHIVE_SEASON;
+        $archiveRequested = request()->query('sezona') === (string) self::TABLE_ARCHIVE_SEASON;
+        $this->bihArchive = $slug === 'premijer-liga-bih' && $archiveRequested;
+        $this->laLigaArchive = $slug === 'la-liga' && $archiveRequested;
         $this->loadFixtures();
         if (!$this->isHnl() && $this->tableDisplay() === null) {
             $this->loadStandings();
@@ -346,9 +356,11 @@ class LeaguePage extends Component
             ->whereIn('season', Fixture::select('season')->where('league_id', $leagueId)
                 ->where('kick_off', '<=', now()));
 
-        return Standing::with('team')->where('league_id', $leagueId)
-            ->where('season', $this->bihArchive ? self::BIH_ARCHIVE_SEASON : $latestSeason)
+        $rows = Standing::with('team')->where('league_id', $leagueId)
+            ->where('season', $this->bihArchive || $this->laLigaArchive ? self::TABLE_ARCHIVE_SEASON : $latestSeason)
             ->orderBy('rank')->orderBy('team_id')->get();
+
+        return $this->slug === 'la-liga' && $rows->count() !== LeagueStandingsSync::CLUB_COUNTS[140] ? new Collection : $rows;
     }
 
     private function tableDisplay(): ?array
@@ -701,9 +713,10 @@ class LeaguePage extends Component
         $season = $this->seasonLabel();
         $bihRound = $this->slug === 'premijer-liga-bih' ? BihLeagueRound::forSeason($this->league, $this->fixtureSeasonStart()) : null;
         $excluded = array_column($bihRound['matches'] ?? [], 'id');
-        $bihArchiveUrl = $this->slug === 'premijer-liga-bih' && Standing::query()->where('league_id', $this->league->id)
-            ->where('season', self::BIH_ARCHIVE_SEASON)->exists()
-            ? route('league.page', ['slug' => $this->slug, 'sezona' => self::BIH_ARCHIVE_SEASON]) : null;
+        $showTableArchive = $this->bihArchive || $this->laLigaArchive;
+        $tableArchiveUrl = in_array($this->slug, ['premijer-liga-bih', 'la-liga'], true)
+            && Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON)->exists()
+            ? route('league.page', ['slug' => $this->slug, 'sezona' => self::TABLE_ARCHIVE_SEASON]) : null;
 
         $seasonTitle = $season === LeagueSeason::FALLBACK ? '' : " {$season}";
         $metaTitleOverrides = [
@@ -716,8 +729,8 @@ class LeaguePage extends Component
         if ($hnlTable['archive'] ?? false) {
             $metaTitle = "HNL Tablica {$hnlTable['archiveLabel']} — Konačni poredak | rezultati.net";
         }
-        if ($this->bihArchive && $bihArchiveUrl) {
-            $metaTitle = 'Premijer liga BiH 2025/26 — Konačna tablica | rezultati.net';
+        if ($showTableArchive && $tableArchiveUrl) {
+            $metaTitle = "{$tableDisplay['title']} 2025/26 — Konačna tablica | rezultati.net";
         }
         $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
         $ogImage = $this->league->logo_url ?: null;
@@ -729,7 +742,8 @@ class LeaguePage extends Component
             'hnlFreshness'     => $this->isHnl() ? $this->hnlFreshness() : null,
             'hnlTable'         => $hnlTable,
             'bihRound'         => $bihRound,
-            'bihArchiveUrl'    => $bihArchiveUrl,
+            'tableArchiveUrl'  => $tableArchiveUrl,
+            'showTableArchive' => $showTableArchive,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
             'seoDescription'   => $this->getSeoDescription(),
@@ -750,7 +764,7 @@ class LeaguePage extends Component
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $ogImage,
-            'canonicalUrl'    => ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : ($this->bihArchive ? $bihArchiveUrl : null),
+            'canonicalUrl'    => ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : ($showTableArchive ? $tableArchiveUrl : null),
             'schemaBlocks'    => $this->buildSchemaBlocks(),
         ]);
     }

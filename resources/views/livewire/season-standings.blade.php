@@ -10,7 +10,7 @@
                 $changes = $seasonStandings->pluck('updated_at')->filter()->sort()->values();
             @endphp
             <p class="mt-1 text-sm text-gray-300">Sezona {{ $tableSeason }}</p>
-            @if($bihArchive ?? false)
+            @if($showTableArchive ?? false)
                 <p class="mt-1 text-sm text-gray-400">Konačni poredak</p>
             @elseif($seasonLabel !== \App\Support\LeagueSeason::FALLBACK && $seasonLabel !== $tableSeason)
                 <p class="mt-1 text-sm text-gray-400">Za sezonu {{ $seasonLabel }} još nemamo tablicu. Prikazan je arhivski poredak.</p>
