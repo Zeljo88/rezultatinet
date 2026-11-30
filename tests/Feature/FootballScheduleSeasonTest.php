@@ -1,0 +1,89 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\IsolatedSchemaTestCase;
+
+class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2026-11-30 13:00 UTC'));
+        config(['app.key' => str_repeat('a', 32)]);
+        Http::preventStrayRequests();
+
+        DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, current_season INTEGER)');
+        DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
+        DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
+        DB::table('leagues')->insert([
+            ['id' => 1, 'api_league_id' => 39, 'name' => 'Premier League', 'current_season' => 2025],
+            ['id' => 2, 'api_league_id' => 316, 'name' => 'Prva Liga FBiH', 'current_season' => 2025],
+        ]);
+        DB::table('teams')->insert([
+            ['id' => 1, 'name' => 'Domaći klub', 'slug' => 'domaci-klub'],
+            ['id' => 2, 'name' => 'Gostujući klub', 'slug' => 'gostujuci-klub'],
+        ]);
+    }
+
+    public function test_future_only_rows_do_not_establish_a_season(): void
+    {
+        $this->fixture(1, 2026, '2026-12-01 17:00:00', 'NS');
+        $this->fixture(1, 2026, '2026-12-02 17:00:00', 'TBD');
+
+        $this->get('/liga/premier-league/raspored')->assertOk()
+            ->assertSee('<title>Premier League Raspored — Dostupnost podataka | rezultati.net</title>', false)
+            ->assertSee('Podaci za aktualnu sezonu još nisu potvrđeni.')
+            ->assertDontSee('2025/26')->assertDontSee('2026/27')->assertDontSee('/utakmica/', false);
+        Http::assertNothingSent();
+    }
+
+    public function test_current_results_replace_the_old_pointer_and_scope_both_lists_to_one_season(): void
+    {
+        $this->fixture(1, 2025, '2026-11-30 11:00:00', 'FT');
+        $played = $this->fixture(1, 2026, '2026-11-29 17:00:00', 'FT');
+        $this->fixture(1, 2026, '2026-12-01 17:00:00', 'NS');
+        $this->fixture(1, 2025, '2026-12-04 17:00:00', 'NS');
+        $this->fixture(1, 2027, '2026-12-06 17:00:00', 'NS');
+        $this->fixture(1, 2027, '2026-11-25 17:00:00', 'NS');
+        DB::table('fixture_scores')->insert(['fixture_id' => $played, 'home_fulltime' => 3, 'away_fulltime' => 2]);
+
+        $response = $this->get('/liga/premier-league/raspored')->assertOk()
+            ->assertSee('Premier League Raspored 2026/27')
+            ->assertSee('<title>Premier League 2026/27 Raspored', false)
+            ->assertSee('name="description" content="Premier League 2026/27.', false)
+            ->assertSee('/utakmica/domaci-klub-vs-gostujuci-klub-29-11-2026', false)
+            ->assertSee('/utakmica/domaci-klub-vs-gostujuci-klub-01-12-2026', false)
+            ->assertDontSee('2025/26')->assertDontSee('2027/28')->assertDontSee('Arhivski rezultati');
+        $this->assertSame(2, substr_count($response->getContent(), 'href="/utakmica/'));
+        Http::assertNothingSent();
+    }
+
+    public function test_archived_results_remain_accessible_without_promoting_a_future_season(): void
+    {
+        $this->fixture(2, 2024, '2025-05-21 10:00:00', 'FT');
+        $this->fixture(2, 2025, '2026-05-22 10:00:00', 'FT');
+        $this->fixture(2, 2026, '2026-12-01 17:00:00', 'NS');
+
+        $this->get('/liga/prva-liga-fbih/raspored')->assertOk()
+            ->assertSee('Raspored 2025/26')->assertSee('Arhivski rezultati')
+            ->assertSee('<title>Prva Liga FBiH 2025/26 Raspored — Arhiva rezultata', false)
+            ->assertSee('name="description" content="Prva Liga FBiH 2025/26. Dostupni arhivski rezultati', false)
+            ->assertSee('/utakmica/domaci-klub-vs-gostujuci-klub-22-05-2026', false)
+            ->assertDontSee('21.05.2025')->assertDontSee('01.12.2026')->assertDontSee('Sljedeće utakmice');
+        Http::assertNothingSent();
+    }
+
+    private function fixture(int $leagueId, int $season, string $kickoff, string $status): int
+    {
+        return DB::table('fixtures')->insertGetId([
+            'league_id' => $leagueId, 'season' => $season, 'kick_off' => $kickoff, 'status_short' => $status,
+            'home_team_id' => 1, 'away_team_id' => 2,
+        ]);
+    }
+}
