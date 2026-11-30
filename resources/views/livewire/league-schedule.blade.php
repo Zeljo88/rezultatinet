@@ -26,9 +26,17 @@
             @endif
             <div>
                 <h1 class="text-xl font-black text-white">
-                    {{ $leagueName }} Raspored {{ $season }}
+                    {{ $leagueName }} Raspored {{ $season }} @if($archive) · Arhiva @endif
                 </h1>
-                <p class="text-sm text-gray-400 mt-1">Sljedeće i prethodne utakmice · {{ $season }} · lokalno vrijeme u {{ $slug === 'premijer-liga-bih' ? 'Sarajevu' : 'Zagrebu' }}.</p>
+                <p class="text-sm text-gray-400 mt-1">
+                    @if(!$seasonAvailable)
+                        Podaci za aktualnu sezonu još nisu potvrđeni.
+                    @elseif($archive)
+                        Posljednji dostupni rezultati za sezonu {{ $season }}.
+                    @else
+                        Sljedeće i prethodne utakmice · {{ $season }} · lokalno vrijeme u {{ $slug === 'premijer-liga-bih' ? 'Sarajevu' : 'Zagrebu' }}.
+                    @endif
+                </p>
             </div>
         </div>
         {{-- Sub-page navigation --}}
@@ -53,6 +61,7 @@
     @endif
 
     {{-- UPCOMING FIXTURES --}}
+    @if($seasonAvailable && !$archive)
     <section class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
         <h2 class="text-base font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
             📅 Sljedeće utakmice
@@ -97,11 +106,13 @@
             </div>
         @endif
     </section>
+    @endif
 
     {{-- RECENT FIXTURES --}}
+    @if($seasonAvailable)
     <section class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
         <h2 class="text-base font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
-            📋 Prethodne utakmice
+            📋 {{ $archive ? 'Arhivski rezultati' : 'Prethodne utakmice' }}
         </h2>
         @if(empty($recentFixtures))
             <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema odigranih utakmica.' : 'Trenutačno nemamo potvrđene rezultate za prikaz.' }}</p>
@@ -142,6 +153,7 @@
             </div>
         @endif
     </section>
+    @endif
 
     {{-- BACK LINK --}}
     <div class="text-center">

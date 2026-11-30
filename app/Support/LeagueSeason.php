@@ -8,13 +8,14 @@ use App\Models\League;
 class LeagueSeason
 {
     public const FALLBACK = 'Aktuelna sezona';
+    public const RECENT_DAYS = 45;
 
     /** A future fixture alone cannot identify the season currently being played. */
     public static function recentStart(League $league): ?int
     {
         $end = now();
         $season = Fixture::where('league_id', $league->id)
-            ->whereBetween('kick_off', [$end->copy()->subDays(45), $end])
+            ->whereBetween('kick_off', [$end->copy()->subDays(self::RECENT_DAYS), $end])
             ->whereBetween('season', [1000, 9998])
             ->orderByDesc('season')->value('season');
 
@@ -30,7 +31,7 @@ class LeagueSeason
     {
         $season = Fixture::query()
             ->where('league_id', $league->id)
-            ->where('kick_off', '>=', now()->subDays(45))
+            ->where('kick_off', '>=', now()->subDays(self::RECENT_DAYS))
             ->orderByDesc('season')
             ->value('season');
 
