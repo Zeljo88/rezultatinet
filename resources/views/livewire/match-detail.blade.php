@@ -84,7 +84,7 @@
         $pollStatuses = ['NS', '1H', 'HT', '2H', 'ET', 'P', 'FT', 'AET', 'PEN'];
         $hidePollStatuses = ['CANC', 'PST', 'AWD', 'SUSP', 'INT', 'ABD', 'WO'];
     @endphp
-    @if(in_array($fixture->status_short, $pollStatuses))
+    @if(empty($overdue) && in_array($fixture->status_short, $pollStatuses))
         <livewire:fixture-poll :fixture="$fixture" />
     @endif
 

@@ -18,6 +18,7 @@
         $seoUpcoming = $hnlPage['data']['seoUpcoming'];
         $seoRecent = $hnlPage['data']['seoRecent'];
         $hnlFreshness = $hnlPage['data']['hnlFreshness'];
+        $hnlTable = $hnlPage['data']['hnlTable'] ?? null;
         $fixtures = $hnlPage['data']['fixtures'];
         $standings = $hnlPage['data']['standings'];
     }
@@ -42,10 +43,17 @@
     @if($useHnl)
         @php
             $knownSeason = $seasonLabel !== \App\Support\LeagueSeason::FALLBACK;
-            $tableAnchor = $knownSeason ? 'tablica-'.str_replace('/', '-', $seasonLabel) : 'tablica-dostupnost';
+            $currentTableAnchor = $knownSeason ? 'tablica-'.str_replace('/', '-', $seasonLabel) : 'tablica-dostupnost';
+            $tableAnchor = $hnlTable['anchor'] ?? $currentTableAnchor;
+            $tableSeason = $hnlTable['seasonLabel'] ?? $seasonLabel;
+            $tableRows = $hnlTable['rows'] ?? $standings;
+            $archive = $hnlTable['archive'] ?? false;
+            $venue = $hnlTable['venue'] ?? 'overall';
+            $venueLabels = ['overall' => 'Ukupno', 'home' => 'Domaći', 'away' => 'Gosti'];
+            $showFreshness = !$archive && $venue === 'overall';
         @endphp
         <p class="text-gray-400 text-sm mb-3">{{ $knownSeason ? 'Sezona prema evidentiranim utakmicama: '.$seasonLabel.'. Odabir prema terminima u posljednjih 45 dana, ne potvrda službene aktuelne sezone. Druge sezone nisu uključene.' : 'Aktuelna sezona nije potvrđena: nema evidentiranih termina u posljednjih 45 dana do sada. Samo budući ili stariji zapisi nisu potvrda aktuelne sezone; arhivske tablice nisu prikazane kao aktuelne.' }}</p>
-        <a href="/liga/hnl#{{ $tableAnchor }}" class="inline-flex text-[#CCFF00] text-sm font-semibold mb-4 hover:underline">{{ empty($standings) ? 'Tablica HNL '.$seasonLabel.' — dostupnost podataka' : 'Dostupna tablica HNL — '.$seasonLabel }}</a>
+        <a href="#{{ $tableAnchor }}" class="inline-flex text-[#CCFF00] text-sm font-semibold mb-4 hover:underline">Tablica HNL — {{ $tableSeason }}</a>
         <div class="flex flex-wrap gap-2 mb-4" aria-label="Period utakmica">
             @foreach(['yesterday' => 'Jučer', 'today' => 'Danas', 'tomorrow' => 'Sutra', 'recent' => 'Zadnjih 7 dana'] as $key => $label)
                 <button wire:click="setTab('{{ $key }}')" aria-pressed="{{ $tab === $key ? 'true' : 'false' }}" class="px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer {{ $tab === $key ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 border border-[#2a2a2a]' }}">{{ $label }}</button>
@@ -109,10 +117,31 @@
                 @endif
             @endforeach
             <section id="{{ $tableAnchor }}" tabindex="-1" class="bg-[#111] border border-[#2a2a2a] rounded-xl p-4">
-                <h2 class="text-lg font-bold text-white mb-3">Tablica HNL — {{ $seasonLabel }}</h2>
-                @if(empty($standings))
-                    <p class="text-gray-400 text-sm">{{ $knownSeason ? 'Tablica za sezonu '.$seasonLabel.' još nije dostupna.' : 'Tablica nije dostupna: sezona nije potvrđena.' }}</p>
+                <h2 class="text-lg font-bold text-white mb-3">{{ $archive ? 'Konačna tablica HNL' : 'Tablica HNL' }} — {{ $tableSeason }}</h2>
+                @if(($hnlTable['hasArchive'] ?? false) || $archive)
+                    <nav aria-label="Odabir sezone" class="flex flex-wrap items-center gap-3 mb-3 text-sm">
+                        <span class="text-gray-400">Sezona</span>
+                        <a href="{{ route('league.page', ['slug' => 'hnl']) }}#{{ $currentTableAnchor }}" @if(!$archive) aria-current="true" @endif class="{{ $archive ? 'text-[#CCFF00]' : 'text-white font-bold' }} hover:underline">{{ $knownSeason ? $seasonLabel : 'Aktualna sezona' }}</a>
+                        @if($hnlTable['hasArchive'])
+                            <a href="{{ $hnlTable['archiveUrl'] }}#tablica-{{ str_replace('/', '-', $hnlTable['archiveLabel']) }}" @if($archive) aria-current="true" @endif class="{{ $archive ? 'text-white font-bold' : 'text-[#CCFF00]' }} hover:underline">{{ $hnlTable['archiveLabel'] }} · konačna tablica</a>
+                        @endif
+                    </nav>
+                @endif
+                @if($hnlTable && !$archive && $knownSeason && !empty($standings))
+                    <nav aria-label="Prikaz poretka" class="flex flex-wrap gap-2 mb-3">
+                        @foreach(['overall' => null, 'home' => 'domaci', 'away' => 'gosti'] as $key => $param)
+                            <a href="{{ route('league.page', $param ? ['slug' => 'hnl', 'poredak' => $param] : ['slug' => 'hnl']) }}#{{ $tableAnchor }}" @if($venue === $key) aria-current="true" @endif class="px-3 py-1.5 rounded-lg text-sm font-semibold {{ $venue === $key ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-300 border border-[#2a2a2a] hover:text-white' }}">{{ $venueLabels[$key] }}</a>
+                        @endforeach
+                    </nav>
+                @endif
+                @if(empty($tableRows))
+                    @if($venue !== 'overall' && !empty($standings))
+                        <p class="text-gray-400 text-sm">Poredak za ovaj prikaz nije dostupan dok se rezultati ne usklade s ukupnom tablicom.</p>
+                    @else
+                        <p class="text-gray-400 text-sm">{{ $knownSeason || $archive ? 'Tablica za sezonu '.$tableSeason.' još nije dostupna.' : 'Tablica nije dostupna: sezona nije potvrđena.' }}</p>
+                    @endif
                 @else
+                    @if($showFreshness)
                     <p class="text-gray-400 text-xs mb-3">
                         @if($hnlFreshness['validatedAt'] ?? null)
                             Zadnja provjera podataka <time datetime="{{ $hnlFreshness['validatedAt']->toIso8601String() }}">{{ \App\Support\MatchTime::local($hnlFreshness['validatedAt'])->format('d.m.Y. H:i T') }}</time>.
@@ -120,12 +149,13 @@
                         @endif
                         <a href="https://hnl.hr/supersport-hnl/ljestvica/" class="text-[#CCFF00] hover:underline">Službena ljestvica SuperSport HNL-a</a>
                     </p>
+                    @endif
                     <div class="overflow-x-auto">
                         <table class="w-full text-xs text-gray-300">
-                            <caption class="text-left mb-3">U: utakmice · P/N/I: pobjede/neriješeno/izgubljeno · G: golovi · GR: razlika · B: bodovi</caption>
+                            <caption class="text-left mb-3">@if($venue !== 'overall') {{ $venueLabels[$venue] }} · @endif U: utakmice · P/N/I: pobjede/neriješeno/izgubljeno · G: golovi · GR: razlika · B: bodovi</caption>
                             <thead><tr><th scope="col">#</th><th scope="col" class="text-left">Klub</th><th scope="col">U</th><th scope="col">P/N/I</th><th scope="col">G</th><th scope="col">GR</th><th scope="col">B</th></tr></thead>
                             <tbody>
-                                @foreach($standings as $row)
+                                @foreach($tableRows as $row)
                                     <tr class="border-b border-[#2a2a2a]">
                                         <td class="py-3">{{ $row['rank'] ?? '–' }}</td>
                                         <th scope="row" class="text-left py-3">@if($row['team_slug'])<a href="/tim/{{ $row['team_slug'] }}" class="hover:text-[#CCFF00]">{{ $row['team_name'] }}</a>@else{{ $row['team_name'] }}@endif</th>
@@ -135,6 +165,7 @@
                             </tbody>
                         </table>
                     </div>
+                    @if($showFreshness)
                     <p class="text-gray-400 text-xs mt-3">
                         @if($hnlFreshness['oldest'])
                             Zadnja zabilježena izmjena: {{ \App\Support\MatchTime::local($hnlFreshness['oldest'])->format('d.m.Y H:i T') }}@if($hnlFreshness['oldest']->ne($hnlFreshness['newest'])) – {{ \App\Support\MatchTime::local($hnlFreshness['newest'])->format('d.m.Y H:i T') }}@endif.
@@ -142,6 +173,7 @@
                         @if($hnlFreshness['missing']) Vrijeme zadnje izmjene nije dostupno za sve zapise.@endif
                         @if($hnlFreshness['stale']) Podaci možda nisu ažurni.@endif
                     </p>
+                    @endif
                 @endif
             </section>
             <p class="text-gray-400 text-sm">{{ $seoDescription }}</p>

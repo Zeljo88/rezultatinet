@@ -88,6 +88,49 @@ class MatchAnchorsTest extends MatchTimeUiTest
         $this->assertTargetCanonical($target, $id);
     }
 
+    public function test_overdue_match_pages_survive_and_sitemap_readmits_resolved_fixtures(): void
+    {
+        $fixtures = [];
+        foreach ([
+            '05' => ['FT', '11:00:00'], '06' => ['TBD', '11:00:00'],
+            '07' => ['PST', '11:00:00'], '08' => ['NS', '11:00:00'],
+            '09' => ['NS', '05:17:00'], '11' => ['NS', '11:00:00'],
+        ] as $day => [$status, $time]) {
+            $fixtures[$day] = DB::table('fixtures')->insertGetId([
+                'api_fixture_id' => 90000 + (int) $day, 'league_id' => 1, 'home_team_id' => 1506,
+                'away_team_id' => 1507, 'season' => 2026, 'status_short' => $status, 'kick_off' => "2026-10-$day $time",
+            ]);
+        }
+        DB::table('fixture_scores')->insert(['fixture_id' => $fixtures['05'], 'home_fulltime' => 2, 'away_fulltime' => 0]);
+        $path = fn (string $day) => '/utakmica/arsenal-vs-leeds-'.$day.'-10-2026';
+        $message = 'Rezultat utakmice još nije potvrđen.';
+
+        $sitemap = $this->get('/sitemap-matches.xml')->assertOk();
+        foreach (['05', '07', '09', '11'] as $day) {
+            $sitemap->assertSee($path($day));
+        }
+        foreach (['06', '08'] as $day) {
+            $sitemap->assertDontSee($path($day));
+            $this->assertTargetCanonical($path($day), $fixtures[$day], 302);
+            $this->get($path($day))->assertOk()->assertSeeText($message)
+                ->assertDontSee('EventScheduled')->assertDontSee('EventPostponed');
+        }
+        $this->get($path('07'))->assertOk()->assertSeeText('Utakmica je odgođena.')
+            ->assertSee('EventPostponed')->assertDontSee($message);
+        $this->get($path('05'))->assertOk()->assertSeeText('Kraj utakmice')->assertDontSee($message);
+        $this->get($path('11'))->assertOk()->assertSee('EventScheduled')->assertDontSee($message);
+
+        DB::table('fixtures')->where('id', $fixtures['08'])->update(['status_short' => 'FT']);
+        DB::table('fixture_scores')->insert(['fixture_id' => $fixtures['08'], 'home_fulltime' => 0, 'away_fulltime' => 1]);
+        DB::table('fixtures')->where('id', $fixtures['06'])->update(['kick_off' => '2026-10-12 11:00:00', 'status_short' => 'NS']);
+
+        $this->get('/sitemap-matches.xml')->assertOk()->assertSee($path('08'))->assertSee($path('12'))->assertDontSee($path('06'));
+        $this->assertTargetCanonical($path('08'), $fixtures['08']);
+        $this->get($path('08'))->assertOk()->assertSeeText('Kraj utakmice')->assertDontSee($message);
+        $this->assertTargetCanonical($path('12'), $fixtures['06'], 302);
+        $this->get($path('12'))->assertOk()->assertSee('EventScheduled')->assertDontSee($message);
+    }
+
     private function inventory(): void
     {
         foreach (['2026-10-09', '2026-10-10', '2026-10-11'] as $day) {
