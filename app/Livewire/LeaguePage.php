@@ -8,6 +8,7 @@ use App\Models\Standing;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Support\BihLeagueRound;
 use App\Support\HnlStandingsSplits;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
@@ -19,6 +20,7 @@ use Livewire\Attributes\Locked;
 class LeaguePage extends Component
 {
     private const HNL_ARCHIVE_SEASON = 2025;
+    private const BIH_ARCHIVE_SEASON = 2025;
 
     private const TABLE_DISPLAY = [
         'premijer-liga-bih' => [
@@ -48,8 +50,12 @@ class LeaguePage extends Component
     #[Locked]
     public string $hnlVenue = 'overall';
 
+    #[Locked]
+    public bool $bihArchive = false;
+
     // Request-local only: never trust a hydrated public season value.
     private ?string $recentSeasonLabel = null;
+    private ?int $bihSeason = null;
     private bool $hnlFixturesLoaded = false;
 
     private ?string $leagueView = null;
@@ -184,6 +190,7 @@ class LeaguePage extends Component
                 default => 'overall',
             };
         }
+        $this->bihArchive = $slug === 'premijer-liga-bih' && request()->query('sezona') === (string) self::BIH_ARCHIVE_SEASON;
         $this->loadFixtures();
         if (!$this->isHnl() && ! isset(self::TABLE_DISPLAY[$slug])) {
             $this->loadStandings();
@@ -195,6 +202,9 @@ class LeaguePage extends Component
         $query = Fixture::with(['homeTeam', 'awayTeam', 'score'])
             ->where('league_id', $this->league->id)
             ->orderBy('kick_off', 'desc');
+        if ($this->slug === 'premijer-liga-bih') {
+            $query->where('season', $this->bihSeasonStart() ?? -1);
+        }
 
         if ($this->tab === 'today') {
             $query->where(fn ($q) => \App\Support\MatchTime::onDay($q, 'kick_off', \App\Support\MatchTime::today()->toDateString()));
@@ -341,13 +351,21 @@ class LeaguePage extends Component
                 ->where('kick_off', '<=', now()));
 
         return Standing::with('team')->where('league_id', $leagueId)
-            ->where('season', $latestSeason)
+            ->where('season', $this->bihArchive ? self::BIH_ARCHIVE_SEASON : $latestSeason)
             ->orderBy('rank')->orderBy('team_id')->get();
+    }
+
+    private function bihSeasonStart(): ?int
+    {
+        return $this->bihSeason ??= LeagueSeason::recentStart($this->league);
     }
 
     /** Use fresh fixture data, otherwise avoid publishing a stale numeric season. */
     protected function seasonLabel(): string
     {
+        if ($this->slug === 'premijer-liga-bih') {
+            return LeagueSeason::format($this->bihSeasonStart());
+        }
         if ($this->isHnl() || isset(self::TABLE_DISPLAY[$this->slug])) {
             if ($this->recentSeasonLabel === null) {
                 $this->recentSeasonLabel = LeagueSeason::format(LeagueSeason::recentStart($this->league));
@@ -379,7 +397,7 @@ class LeaguePage extends Component
     }
 
     /** Upcoming fixtures for SEO content block (SSR, no polling) */
-    protected function getUpcomingFixtures(): array
+    protected function getUpcomingFixtures(array $excluded = []): array
     {
         if ($this->isHnl()) {
             return Fixture::with(['homeTeam', 'awayTeam'])->where('league_id', 835)
@@ -390,7 +408,9 @@ class LeaguePage extends Component
 
         return Fixture::with(['homeTeam', 'awayTeam'])
             ->where('league_id', $this->league->id)
-            ->whereIn('status_short', ['NS', 'TBD'])
+            ->when($this->slug === 'premijer-liga-bih', fn ($query) => $query->where('season', $this->bihSeasonStart() ?? -1))
+            ->whereIn('status_short', $this->slug === 'premijer-liga-bih' ? ['NS'] : ['NS', 'TBD'])
+            ->whereNotIn('id', $excluded)
             ->where('kick_off', '>=', now())
             ->orderBy('kick_off')
             ->take(5)
@@ -406,7 +426,7 @@ class LeaguePage extends Component
     }
 
     /** Recent completed fixtures remain useful when today's round is empty. */
-    protected function getRecentFixtures(): array
+    protected function getRecentFixtures(array $excluded = []): array
     {
         if ($this->isHnl()) {
             return Fixture::with(['homeTeam', 'awayTeam', 'score'])->where('league_id', 835)
@@ -417,6 +437,8 @@ class LeaguePage extends Component
 
         return Fixture::with(['homeTeam', 'awayTeam', 'score'])
             ->where('league_id', $this->league->id)
+            ->when($this->slug === 'premijer-liga-bih', fn ($query) => $query->where('season', $this->bihSeasonStart() ?? -1))
+            ->whereNotIn('id', $excluded)
             ->whereIn('status_short', ['FT', 'AET', 'PEN'])
             ->where('kick_off', '<=', now())
             ->orderByDesc('kick_off')
@@ -664,6 +686,11 @@ class LeaguePage extends Component
 
         $leagueName = $this->league->name;
         $season = $this->seasonLabel();
+        $bihRound = $this->slug === 'premijer-liga-bih' ? BihLeagueRound::forSeason($this->league, $this->bihSeasonStart()) : null;
+        $excluded = array_column($bihRound['matches'] ?? [], 'id');
+        $bihArchiveUrl = $this->slug === 'premijer-liga-bih' && Standing::query()->where('league_id', $this->league->id)
+            ->where('season', self::BIH_ARCHIVE_SEASON)->exists()
+            ? route('league.page', ['slug' => $this->slug, 'sezona' => self::BIH_ARCHIVE_SEASON]) : null;
 
         $seasonTitle = $season === LeagueSeason::FALLBACK ? '' : " {$season}";
         $metaTitleOverrides = [
@@ -676,6 +703,9 @@ class LeaguePage extends Component
         if ($hnlTable['archive'] ?? false) {
             $metaTitle = "HNL Tablica {$hnlTable['archiveLabel']} — Konačni poredak | rezultati.net";
         }
+        if ($this->bihArchive && $bihArchiveUrl) {
+            $metaTitle = 'Premijer liga BiH 2025/26 — Konačna tablica | rezultati.net';
+        }
         $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
         $ogImage = $this->league->logo_url ?: null;
 
@@ -684,11 +714,13 @@ class LeaguePage extends Component
             'seasonStandings'  => isset(self::TABLE_DISPLAY[$this->slug]) ? $this->seasonStandings() : null,
             'hnlFreshness'     => $this->isHnl() ? $this->hnlFreshness() : null,
             'hnlTable'         => $hnlTable,
+            'bihRound'         => $bihRound,
+            'bihArchiveUrl'    => $bihArchiveUrl,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
             'seoDescription'   => $this->getSeoDescription(),
-            'seoUpcoming'      => $this->getUpcomingFixtures(),
-            'seoRecent'        => $this->getRecentFixtures(),
+            'seoUpcoming'      => $this->getUpcomingFixtures($excluded),
+            'seoRecent'        => $this->getRecentFixtures($excluded),
             'seoTopScorers'    => $this->isHnl() ? [] : $this->getTopScorers(),
             'seoStandings'     => array_slice($this->standings, 0, 8),
         ];
@@ -704,7 +736,7 @@ class LeaguePage extends Component
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $ogImage,
-            'canonicalUrl'    => ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : null,
+            'canonicalUrl'    => ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : ($this->bihArchive ? $bihArchiveUrl : null),
             'schemaBlocks'    => $this->buildSchemaBlocks(),
         ]);
     }

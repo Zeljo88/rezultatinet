@@ -1,0 +1,87 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Fixture;
+use App\Models\League;
+use Carbon\CarbonInterface;
+
+final class BihLeagueRound
+{
+    public const ZONE = 'Europe/Sarajevo';
+
+    private const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'];
+
+    public static function forSeason(League $league, ?int $season): ?array
+    {
+        if ($season === null) {
+            return null;
+        }
+
+        $now = now();
+        $fixtures = Fixture::where('league_id', $league->id)->where('season', $season)
+            ->where('round', 'like', 'Regular Season - %')->orderBy('kick_off')->orderBy('id')->get()
+            ->filter(fn (Fixture $fixture) => self::number($fixture) > 0);
+
+        $started = $fixtures->filter(fn (Fixture $fixture) => $fixture->kick_off->lte($now)
+            && in_array($fixture->status_short, ['NS', ...self::LIVE, ...FootballFixtureStatus::COMPLETED, 'INT', 'SUSP', 'ABD'], true))
+            ->max(fn (Fixture $fixture) => self::number($fixture)) ?? 0;
+
+        // A rearranged match in an earlier round does not displace the regular round.
+        $ongoing = $fixtures->contains(fn (Fixture $fixture) => self::number($fixture) === $started
+            && (in_array($fixture->status_short, self::LIVE, true)
+                || ($fixture->status_short === 'NS' && $fixture->kick_off->lte($now)
+                    && ! FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, $now))));
+        $next = $fixtures->first(fn (Fixture $fixture) => self::number($fixture) >= $started
+            && $fixture->status_short === 'NS' && $fixture->kick_off->gt($now));
+        $round = ! $ongoing && $next ? self::number($next) : $started;
+        if ($round === 0) {
+            return null;
+        }
+
+        $matches = $fixtures->filter(fn (Fixture $fixture) => self::number($fixture) === $round)
+            ->loadMissing(['homeTeam', 'awayTeam', 'score']);
+        $paths = MatchRoute::pathsFor($matches);
+
+        return [
+            'number' => $round,
+            'matches' => $matches->map(fn (Fixture $fixture) => self::row($fixture, $paths[$fixture->id], $now))->values()->all(),
+        ];
+    }
+
+    private static function number(Fixture $fixture): int
+    {
+        return preg_match('/\ARegular Season - ([1-9]\d*)\z/', $fixture->round ?? '', $match) ? (int) $match[1] : 0;
+    }
+
+    private static function row(Fixture $fixture, string $path, CarbonInterface $now): array
+    {
+        $status = $fixture->status_short;
+        $live = in_array($status, self::LIVE, true);
+        $finished = FootballFixtureStatus::isCompleted($status);
+        $upcoming = $status === 'NS' && $fixture->kick_off->gt($now);
+        $score = $fixture->score;
+        $home = $live ? ($score?->goals_home ?? $score?->home_fulltime) : ($score?->home_fulltime ?? $score?->goals_home);
+        $away = $live ? ($score?->goals_away ?? $score?->away_fulltime) : ($score?->away_fulltime ?? $score?->goals_away);
+
+        return [
+            'id' => $fixture->id,
+            'match_url' => $path,
+            'kick_off' => MatchTime::local($fixture->kick_off)->setTimezone(self::ZONE),
+            'show_kickoff' => $finished || $live || $status === 'NS',
+            'home' => $fixture->homeTeam?->name,
+            'away' => $fixture->awayTeam?->name,
+            'score' => ($finished || $live) && $home !== null && $away !== null ? "{$home}–{$away}" : null,
+            'status' => match (true) {
+                $live => 'U tijeku',
+                $finished => 'Završeno',
+                $upcoming => 'Zakazano',
+                $status === 'NS' => 'Rezultat još nije potvrđen',
+                $status === 'PST' => 'Odgođeno',
+                $status === 'CANC' => 'Otkazano',
+                in_array($status, ['ABD', 'INT', 'SUSP'], true) => 'Prekinuto',
+                default => 'Termin nije potvrđen',
+            },
+        ];
+    }
+}

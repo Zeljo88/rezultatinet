@@ -180,9 +180,19 @@
         </div>
     @else
     @if(isset($seasonStandings))
-        <nav aria-label="Sadržaj lige" class="flex gap-5 mb-4 text-sm font-semibold text-[#CCFF00]">
+        <nav aria-label="Sadržaj lige" class="flex flex-wrap gap-5 mb-4 text-sm font-semibold text-[#CCFF00]">
             <a href="#tablica" class="hover:underline">Tablica</a>
             <a href="#utakmice" class="hover:underline">Utakmice</a>
+            @if($slug === 'premijer-liga-bih')
+                <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
+                @if(!empty($bihArchiveUrl))
+                    @if($bihArchive ?? false)
+                        <a href="{{ route('league.page', ['slug' => $slug]) }}#tablica" class="hover:underline">Aktualna tablica</a>
+                    @else
+                        <a href="{{ $bihArchiveUrl }}#tablica" class="hover:underline">Konačna tablica 2025/26</a>
+                    @endif
+                @endif
+            @endif
         </nav>
         @include('livewire.season-standings')
     @else
@@ -201,6 +211,9 @@
     @if(isset($seasonStandings) || $view === 'fixtures')
         @if(isset($seasonStandings))
             <h2 id="utakmice" tabindex="-1" class="text-lg font-bold text-white mb-3">Utakmice</h2>
+        @endif
+        @if(!empty($bihRound))
+            @include('livewire.partials.bih-league-round', ['season' => $seasonLabel])
         @endif
         <div class="flex gap-2 mb-4">
             <button wire:click="setTab('yesterday')" class="px-3 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer {{ $tab === 'yesterday' ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 hover:text-white border border-[#2a2a2a]' }}">Jucer</button>

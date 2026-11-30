@@ -28,7 +28,7 @@
                 <h1 class="text-xl font-black text-white">
                     {{ $leagueName }} Raspored {{ $season }}
                 </h1>
-                <p class="text-sm text-gray-400 mt-1">Sljedeće i prethodne utakmice · {{ $season }} · lokalno vrijeme u Zagrebu.</p>
+                <p class="text-sm text-gray-400 mt-1">Sljedeće i prethodne utakmice · {{ $season }} · lokalno vrijeme u {{ $slug === 'premijer-liga-bih' ? 'Sarajevu' : 'Zagrebu' }}.</p>
             </div>
         </div>
         {{-- Sub-page navigation --}}
@@ -47,6 +47,10 @@
             </a>
         </div>
     </div>
+
+    @if(!empty($bihRound))
+        @include('livewire.partials.bih-league-round')
+    @endif
 
     {{-- UPCOMING FIXTURES --}}
     <section class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
