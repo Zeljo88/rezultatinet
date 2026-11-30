@@ -3,6 +3,8 @@ namespace App\Livewire;
 
 use App\Models\Fixture;
 use App\Models\League;
+use App\Support\LeagueSeason;
+use App\Support\MatchRoute;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -87,31 +89,43 @@ class LeagueSchedule extends Component
             ];
         };
 
-        // Upcoming: next 10 fixtures
-        $this->upcomingFixtures = Fixture::with(['homeTeam', 'awayTeam', 'score'])
-            ->where('league_id', $this->league->id)
-            ->whereIn('status_short', ['NS', 'TBD'])
-            ->where('kick_off', '>=', now())
-            ->orderBy('kick_off')
-            ->take(20)
-            ->get()
-            ->map($mapFixture)
-            ->toArray();
+        $fixtures = Fixture::with(['homeTeam', 'awayTeam', 'score'])
+            ->where('league_id', $this->league->id);
+        if ($this->slug === 'hnl') {
+            $fixtures->where('season', LeagueSeason::recentStart($this->league) ?? -1);
+        }
 
-        // Recent: last 10 finished fixtures
-        $this->recentFixtures = Fixture::with(['homeTeam', 'awayTeam', 'score'])
-            ->where('league_id', $this->league->id)
+        $upcoming = (clone $fixtures)
+            ->whereIn('status_short', $this->slug === 'hnl' ? ['NS'] : ['NS', 'TBD'])
+            ->where('kick_off', '>=', now())
+            ->orderBy('kick_off')->orderBy('id')
+            ->take(20)
+            ->get();
+
+        $recent = $fixtures
             ->whereIn('status_short', ['FT', 'AET', 'PEN'])
             ->where('kick_off', '<=', now())
-            ->orderBy('kick_off', 'desc')
-            ->take(20)
-            ->get()
-            ->map($mapFixture)
-            ->toArray();
+            ->orderByDesc('kick_off')->orderByDesc('id')
+            ->when($this->slug !== 'hnl', fn ($query) => $query->limit(20))
+            ->get();
+
+        // HNL's scheduled links keep their identity if the kickoff date moves.
+        $paths = MatchRoute::pathsFor($this->slug === 'hnl' ? $recent : $upcoming->concat($recent));
+        if ($this->slug === 'hnl') {
+            foreach ($upcoming as $fixture) {
+                $paths->put($fixture->id, route('match.detail', $fixture->id, false));
+            }
+        }
+        $row = fn (Fixture $fixture) => $mapFixture($fixture) + ['match_url' => $paths[$fixture->id]];
+        $this->upcomingFixtures = $upcoming->map($row)->all();
+        $this->recentFixtures = $recent->map($row)->all();
     }
 
     protected function seasonLabel(): string
     {
+        if ($this->slug === 'hnl') {
+            return LeagueSeason::format(LeagueSeason::recentStart($this->league));
+        }
         $s = (int) ($this->league->current_season ?? date('Y'));
         return $s . '/' . substr((string)($s + 1), -2);
     }
@@ -120,7 +134,6 @@ class LeagueSchedule extends Component
     {
         $leagueName   = $this->league->name;
         $slug         = $this->slug;
-        $season       = $this->seasonLabel();
         $rasporedUrl  = "https://rezultati.net/liga/{$slug}/raspored";
         $leagueUrl    = "https://rezultati.net/liga/{$slug}";
 

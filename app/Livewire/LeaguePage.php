@@ -299,16 +299,7 @@ class LeaguePage extends Component
     {
         if ($this->isHnl() || isset(self::TABLE_DISPLAY[$this->slug])) {
             if ($this->recentSeasonLabel === null) {
-                // Keep the existing 45-day evidence horizon, but never let advance
-                // publication select a season whose fixtures have not started yet.
-                // This is a recent recorded season, not an official rollover claim.
-                $season = Fixture::where('league_id', $this->league->id)
-                    ->whereBetween('kick_off', [now()->subDays(45), now()])
-                    ->whereBetween('season', [1000, 9998])
-                    ->orderByDesc('season')->value('season');
-                $this->recentSeasonLabel = $season
-                    ? $season.'/'.substr((string) ($season + 1), -2)
-                    : LeagueSeason::FALLBACK;
+                $this->recentSeasonLabel = LeagueSeason::format(LeagueSeason::recentStart($this->league));
             }
 
             return $this->recentSeasonLabel;
@@ -342,7 +333,7 @@ class LeaguePage extends Component
         if ($this->isHnl()) {
             return Fixture::with(['homeTeam', 'awayTeam'])->where('league_id', 835)
                 ->where('season', $this->hnlSeason() ?? -1)->where('status_short', 'NS')
-                ->where('kick_off', '>', now())->orderBy('kick_off')->orderBy('id')->limit(5)
+                ->where('kick_off', '>', now())->orderBy('kick_off')->orderBy('id')->limit(6)
                 ->get()->map(fn ($f) => $this->hnlFixture($f, false))->all();
         }
 
@@ -496,7 +487,7 @@ class LeaguePage extends Component
             'away_team_name' => $awayLabel,
             'home_team_slug' => $homeName !== '' ? (trim($fixture->homeTeam?->slug ?? '') ?: null) : null,
             'away_team_slug' => $awayName !== '' ? (trim($fixture->awayTeam?->slug ?? '') ?: null) : null,
-            'match_url' => $slug ? url('/utakmica/'.$slug) : null,
+            'match_url' => $status === 'NS' ? route('match.detail', $fixture->id) : ($slug ? url('/utakmica/'.$slug) : null),
             'result' => $result,
             'result_message' => $message,
             'penalties' => $penalties,
