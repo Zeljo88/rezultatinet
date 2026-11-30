@@ -3,6 +3,7 @@ namespace App\Livewire;
 
 use App\Models\League;
 use App\Models\Standing;
+use App\Support\LeagueSeason;
 use App\Models\Fixture;
 use App\Models\PlayerStat;
 use Illuminate\Support\Facades\Cache;
@@ -85,13 +86,14 @@ class TablePage extends Component
     protected function loadStandings(): void
     {
         $leagueId = $this->league->id;
-        $this->standings = Cache::remember("standings:{$leagueId}", 300, function () use ($leagueId) {
+        $this->standings = Cache::remember("standings:table-page:{$leagueId}", 300, function () use ($leagueId) {
             return Standing::with('team')
-                ->where('league_id', $leagueId)
+                ->forLatestStoredSeason($leagueId)
                 ->orderBy('rank')
                 ->get()
                 ->map(fn($s) => [
                     'rank'               => $s->rank,
+                    'season'             => (int) $s->season,
                     'team_id'            => $s->team_id,
                     'team_name'          => $s->team?->name ?? 'N/A',
                     'team_logo'          => $s->team?->logo_url,
@@ -240,8 +242,7 @@ class TablePage extends Component
 
     protected function seasonLabel(): string
     {
-        $s = (int) ($this->league->current_season ?? date('Y'));
-        return $s . '/' . substr((string)($s + 1), -2);
+        return LeagueSeason::format($this->standings[0]['season'] ?? (int) ($this->league->current_season ?? date('Y')));
     }
 
     protected function getDisplayName(): string

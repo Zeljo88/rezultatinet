@@ -295,6 +295,9 @@
             </div>
         @else
             <div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
+                @if(isset($standings[0]['season']))
+                    <h2 class="px-3 py-2 text-sm font-bold text-white">Tablica {{ \App\Support\LeagueSeason::format($standings[0]['season']) }}</h2>
+                @endif
                 {{-- Header --}}
                 <div class="grid grid-cols-12 px-3 py-2 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-[#2a2a2a]">
                     <div class="col-span-1 text-center">#</div>
