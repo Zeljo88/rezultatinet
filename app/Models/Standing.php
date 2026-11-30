@@ -1,6 +1,7 @@
 <?php
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Standing extends Model
@@ -15,4 +16,10 @@ class Standing extends Model
 
     public function team() { return $this->belongsTo(Team::class); }
     public function league() { return $this->belongsTo(League::class); }
+
+    public function scopeForLatestStoredSeason(Builder $query, int $leagueId): Builder
+    {
+        return $query->where('league_id', $leagueId)
+            ->where('season', self::query()->where('league_id', $leagueId)->selectRaw('MAX(season)'));
+    }
 }

@@ -8,6 +8,7 @@ use App\Models\Team;
 use App\Services\ApiFootballService;
 use App\Services\LeagueStandingsSync;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class SyncStandings extends Command
 {
@@ -53,69 +54,73 @@ class SyncStandings extends Command
                 continue;
             }
 
-            $standingsData = [];
-            $usedSeason = null;
-
+            $found = false;
             foreach ($this->seasons as $season) {
                 $provider = $api->getStandings($apiLeagueId, $season, 'SyncStandings');
-                $data = $provider[0]['league']['standings'][0] ?? [];
-                if (! empty($data)) {
-                    $standingsData = $data;
-                    $usedSeason = $season;
+                $table = $provider[0]['league'] ?? [];
+                $rows = $table['standings'][0] ?? [];
+                if (empty($rows)) {
+                    continue;
+                }
+
+                $found = true;
+                if (! in_array($table['id'] ?? null, [$apiLeagueId, (string) $apiLeagueId], true)
+                    || ! in_array($table['season'] ?? null, [$season, (string) $season], true)) {
+                    $this->error("Standings competition or season did not match the request for {$league->name}.");
+                    $exitCode = self::FAILURE;
                     break;
                 }
+
+                DB::transaction(fn () => $this->saveSeason($league, $season, $rows));
+                $this->info("✓ {$league->name} (season {$season}): ".count($rows).' teams');
+                break;
             }
 
-            if (empty($standingsData)) {
+            if (! $found) {
                 $this->warn("No standings found for {$league->name}");
-
-                continue;
             }
-
-            foreach ($standingsData as $row) {
-                $team = Team::updateOrCreate(
-                    ['api_team_id' => $row['team']['id']],
-                    ['name' => $row['team']['name'], 'logo_url' => $row['team']['logo'] ?? null]
-                );
-
-                Standing::updateOrCreate(
-                    ['league_id' => $league->id, 'team_id' => $team->id, 'season' => $usedSeason],
-                    [
-                        'rank' => $row['rank'],
-                        'played' => $row['all']['played'],
-                        'win' => $row['all']['win'],
-                        'draw' => $row['all']['draw'],
-                        'lose' => $row['all']['lose'],
-                        'goals_for' => $row['all']['goals']['for'],
-                        'goals_against' => $row['all']['goals']['against'],
-                        'goal_diff' => $row['goalsDiff'],
-                        'points' => $row['points'],
-                        'form' => $row['form'] ?? null,
-                        'description' => $row['description'] ?? null,
-                        'home_played' => $row['home']['played'] ?? 0,
-                        'home_win' => $row['home']['win'] ?? 0,
-                        'home_draw' => $row['home']['draw'] ?? 0,
-                        'home_lose' => $row['home']['lose'] ?? 0,
-                        'home_goals_for' => $row['home']['goals']['for'] ?? 0,
-                        'home_goals_against' => $row['home']['goals']['against'] ?? 0,
-                        'away_played' => $row['away']['played'] ?? 0,
-                        'away_win' => $row['away']['win'] ?? 0,
-                        'away_draw' => $row['away']['draw'] ?? 0,
-                        'away_lose' => $row['away']['lose'] ?? 0,
-                        'away_goals_for' => $row['away']['goals']['for'] ?? 0,
-                        'away_goals_against' => $row['away']['goals']['against'] ?? 0,
-                    ]
-                );
-            }
-
-            // Remove standings from other seasons for this league
-            Standing::where('league_id', $league->id)
-                ->where('season', '!=', $usedSeason)
-                ->delete();
-
-            $this->info("✓ {$league->name} (season {$usedSeason}): ".count($standingsData).' teams');
         }
 
         return $exitCode;
+    }
+
+    private function saveSeason(League $league, int $season, array $rows): void
+    {
+        foreach ($rows as $row) {
+            // Existing team identities and branding are shared by every season and competition.
+            $team = Team::firstOrCreate(
+                ['api_team_id' => $row['team']['id']],
+                ['name' => $row['team']['name'], 'logo_url' => $row['team']['logo'] ?? null]
+            );
+
+            Standing::updateOrCreate(
+                ['league_id' => $league->id, 'team_id' => $team->id, 'season' => $season],
+                [
+                    'rank' => $row['rank'],
+                    'played' => $row['all']['played'],
+                    'win' => $row['all']['win'],
+                    'draw' => $row['all']['draw'],
+                    'lose' => $row['all']['lose'],
+                    'goals_for' => $row['all']['goals']['for'],
+                    'goals_against' => $row['all']['goals']['against'],
+                    'goal_diff' => $row['goalsDiff'],
+                    'points' => $row['points'],
+                    'form' => $row['form'] ?? null,
+                    'description' => $row['description'] ?? null,
+                    'home_played' => $row['home']['played'] ?? 0,
+                    'home_win' => $row['home']['win'] ?? 0,
+                    'home_draw' => $row['home']['draw'] ?? 0,
+                    'home_lose' => $row['home']['lose'] ?? 0,
+                    'home_goals_for' => $row['home']['goals']['for'] ?? 0,
+                    'home_goals_against' => $row['home']['goals']['against'] ?? 0,
+                    'away_played' => $row['away']['played'] ?? 0,
+                    'away_win' => $row['away']['win'] ?? 0,
+                    'away_draw' => $row['away']['draw'] ?? 0,
+                    'away_lose' => $row['away']['lose'] ?? 0,
+                    'away_goals_for' => $row['away']['goals']['for'] ?? 0,
+                    'away_goals_against' => $row['away']['goals']['against'] ?? 0,
+                ]
+            );
+        }
     }
 }

@@ -264,13 +264,14 @@ class LeaguePage extends Component
         }
 
         $leagueId = $this->league->id;
-        $this->standings = Cache::remember("standings:{$leagueId}", 300, function () use ($leagueId) {
+        $this->standings = Cache::remember("standings:league-page:{$leagueId}", 300, function () use ($leagueId) {
             return Standing::with('team')
-                ->where('league_id', $leagueId)
+                ->forLatestStoredSeason($leagueId)
                 ->orderBy('rank')
                 ->get()
                 ->map(fn($s) => [
                     'rank'          => $s->rank,
+                    'season'        => (int) $s->season,
                     'team_name'     => $s->team?->name ?? 'N/A',
                     'team_logo'     => $s->team?->logo_url,
                     'team_slug'     => $s->team?->slug,
