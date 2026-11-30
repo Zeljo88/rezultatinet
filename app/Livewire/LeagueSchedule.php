@@ -4,6 +4,7 @@ namespace App\Livewire;
 use App\Models\Fixture;
 use App\Models\League;
 use App\Support\BihLeagueRound;
+use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use Livewire\Component;
@@ -41,25 +42,18 @@ class LeagueSchedule extends Component
         'kup-hrvatska'        => 212,
         'kup-bosna'           => 314,
         'kup-srbija'          => 732,
-        'snl'                 => 172,
-        'prva-liga-crne-gore' => 394,
-        'superliga-kosova'    => 351,
-        'prva-liga-makedonije'=> 183,
     ];
 
     public function mount(string $slug): void
     {
         $this->slug = $slug;
-        $apiId = $this->slugMap[$slug] ?? null;
-        abort_if(!$apiId, 404);
-
-        $this->league = League::where('api_league_id', $apiId)->firstOrFail();
-        if ($slug !== 'premijer-liga-bih') {
+        $this->league = LeagueRoute::resolve($slug, $this->slugMap[$slug] ?? null);
+        if (!$this->usesFixtureSeason()) {
             $this->loadFixtures();
         }
     }
 
-    protected function loadFixtures(?int $bihSeason = null, array $excluded = []): void
+    protected function loadFixtures(?int $fixtureSeason = null, array $excluded = []): void
     {
         $ftStatuses   = ['FT', 'AET', 'PEN'];
         $liveStatuses = ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'];
@@ -96,12 +90,12 @@ class LeagueSchedule extends Component
             ->where('league_id', $this->league->id);
         if ($this->slug === 'hnl') {
             $fixtures->where('season', LeagueSeason::recentStart($this->league) ?? -1);
-        } elseif ($this->slug === 'premijer-liga-bih') {
-            $fixtures->where('season', $bihSeason ?? -1)->whereNotIn('id', $excluded);
+        } elseif ($this->usesFixtureSeason()) {
+            $fixtures->where('season', $fixtureSeason ?? -1)->whereNotIn('id', $excluded);
         }
 
         $upcoming = (clone $fixtures)
-            ->whereIn('status_short', in_array($this->slug, ['hnl', 'premijer-liga-bih'], true) ? ['NS'] : ['NS', 'TBD'])
+            ->whereIn('status_short', $this->slug === 'hnl' || $this->usesFixtureSeason() ? ['NS'] : ['NS', 'TBD'])
             ->where('kick_off', '>=', now())
             ->orderBy('kick_off')->orderBy('id')
             ->take(20)
@@ -126,10 +120,15 @@ class LeagueSchedule extends Component
         $this->recentFixtures = $recent->map($row)->all();
     }
 
-    protected function seasonLabel(?int $bihSeason = null): string
+    private function usesFixtureSeason(): bool
     {
-        if ($this->slug === 'premijer-liga-bih') {
-            return LeagueSeason::format($bihSeason);
+        return $this->slug === 'premijer-liga-bih' || LeagueRoute::regional($this->slug) !== null;
+    }
+
+    protected function seasonLabel(?int $fixtureSeason = null): string
+    {
+        if ($this->usesFixtureSeason()) {
+            return LeagueSeason::format($fixtureSeason);
         }
         if ($this->slug === 'hnl') {
             return LeagueSeason::format(LeagueSeason::recentStart($this->league));
@@ -138,9 +137,8 @@ class LeagueSchedule extends Component
         return $s . '/' . substr((string)($s + 1), -2);
     }
 
-    protected function buildSchemaBlocks(): array
+    protected function buildSchemaBlocks(string $leagueName): array
     {
-        $leagueName   = $this->league->name;
         $slug         = $this->slug;
         $rasporedUrl  = "https://rezultati.net/liga/{$slug}/raspored";
         $leagueUrl    = "https://rezultati.net/liga/{$slug}";
@@ -163,28 +161,33 @@ class LeagueSchedule extends Component
     public function render()
     {
         $isBih = $this->slug === 'premijer-liga-bih';
-        $bihSeason = $isBih ? LeagueSeason::recentStart($this->league) : null;
-        $bihRound = $isBih ? BihLeagueRound::forSeason($this->league, $bihSeason) : null;
-        if ($isBih) {
-            $this->loadFixtures($bihSeason, array_column($bihRound['matches'] ?? [], 'id'));
+        $regional = LeagueRoute::regional($this->slug);
+        $fixtureSeason = $this->usesFixtureSeason() ? LeagueSeason::recentStart($this->league) : null;
+        $bihRound = $isBih ? BihLeagueRound::forSeason($this->league, $fixtureSeason) : null;
+        if ($this->usesFixtureSeason()) {
+            $this->loadFixtures($fixtureSeason, array_column($bihRound['matches'] ?? [], 'id'));
         }
 
-        $leagueName   = $isBih ? 'Premijer liga BiH' : $this->league->name;
-        $season       = $this->seasonLabel($bihSeason);
+        $leagueName   = $regional['title'] ?? ($isBih ? 'Premijer liga BiH' : $this->league->name);
+        $season       = $this->seasonLabel($fixtureSeason);
         $metaTitle    = "{$leagueName} {$season} Raspored — Sljedeće & Prethodne Utakmice | rezultati.net";
         $metaDescription = "Raspored utakmica {$leagueName} {$season}. Datumi, termini i rezultati svih kola — sljedeće i prethodne utakmice na rezultati.net.";
+        if ($regional) {
+            $metaDescription = "{$leagueName} {$season}. Dostupni termini i rezultati na rezultati.net.";
+        }
         $canonicalUrl = url("/liga/{$this->slug}/raspored");
 
         return view('livewire.league-schedule', [
             'season'     => $season,
             'leagueName' => $leagueName,
             'bihRound'   => $bihRound,
+            'regionalLeague' => $regional,
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
-            'schemaBlocks'    => $this->buildSchemaBlocks(),
+            'schemaBlocks'    => $this->buildSchemaBlocks($regional ? $leagueName : $this->league->name),
         ]);
     }
 }

@@ -192,6 +192,9 @@
                         <a href="{{ $bihArchiveUrl }}#tablica" class="hover:underline">Konačna tablica 2025/26</a>
                     @endif
                 @endif
+            @elseif(!empty($regionalLeague))
+                <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
+                <a href="{{ route('league.scorers', ['slug' => $slug]) }}" class="hover:underline">Strijelci</a>
             @endif
         </nav>
         @include('livewire.season-standings')
@@ -361,7 +364,7 @@
         {{-- Recent results with canonical match and team links --}}
         @if(!empty($seoRecent))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
-            <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">Nedavni rezultati — {{ $league->name }}</h2>
+            <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">Nedavni rezultati — {{ $regionalLeague['title'] ?? $league->name }}</h2>
             <ul class="divide-y divide-[#2a2a2a]">
                 @foreach($seoRecent as $f)
                 <li class="px-4 py-3 text-sm">
@@ -394,11 +397,14 @@
         @endif
 
         {{-- D) Upcoming fixtures --}}
-        @if(!empty($seoUpcoming))
+        @if(!empty($seoUpcoming) || !empty($regionalLeague))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
             <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
-                Naredne utakmice — {{ $league->name }}
+                Naredne utakmice — {{ $regionalLeague['title'] ?? $league->name }}
             </h2>
+            @if(empty($seoUpcoming))
+                <p class="px-4 py-3 text-sm text-gray-400">Trenutačno nemamo potvrđene termine sljedećih utakmica.</p>
+            @else
             <ul class="divide-y divide-[#2a2a2a]">
                 @foreach($seoUpcoming as $i => $f)
                 <li class="flex items-center gap-4 px-4 py-3 {{ $i % 2 === 0 ? 'bg-[#0f0f0f]' : 'bg-[#161616]' }}">
@@ -406,6 +412,9 @@
                         {{ \App\Support\MatchTime::local($f['kick_off'])->format('d.m.Y H:i') }}
                     </span>
                     <span class="text-sm text-white font-semibold">
+                        @if(!empty($f['match_url']))
+                            <a href="{{ $f['match_url'] }}" class="hover:text-[#CCFF00] transition">{{ $f['home_team_name'] }} – {{ $f['away_team_name'] }}</a>
+                        @else
                         @if($f['home_team_slug'])
                             <a href="/tim/{{ $f['home_team_slug'] }}" class="hover:text-[#CCFF00] transition">{{ $f['home_team_name'] }}</a>
                         @else
@@ -417,10 +426,12 @@
                         @else
                             {{ $f['away_team_name'] }}
                         @endif
+                        @endif
                     </span>
                 </li>
                 @endforeach
             </ul>
+            @endif
         </section>
         @endif
 

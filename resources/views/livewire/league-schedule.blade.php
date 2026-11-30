@@ -10,7 +10,7 @@
                     @if($league->logo_url)
                         <img src="{{ $league->logo_url }}" alt="" class="inline w-4 h-4 object-contain mr-1 align-middle" loading="lazy">
                     @endif
-                    {{ $league->name }}
+                    {{ $regionalLeague['title'] ?? $league->name }}
                 </a>
             </li>
             <li class="text-gray-600">/</li>
@@ -58,7 +58,7 @@
             📅 Sljedeće utakmice
         </h2>
         @if(empty($upcomingFixtures))
-            <p class="text-gray-500 text-sm px-4 py-6">Nema zakazanih utakmica.</p>
+            <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema zakazanih utakmica.' : 'Trenutačno nemamo potvrđene termine sljedećih utakmica.' }}</p>
         @else
             <div class="divide-y divide-[#2a2a2a]">
                 @foreach($upcomingFixtures as $f)
@@ -104,7 +104,7 @@
             📋 Prethodne utakmice
         </h2>
         @if(empty($recentFixtures))
-            <p class="text-gray-500 text-sm px-4 py-6">Nema odigranih utakmica.</p>
+            <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema odigranih utakmica.' : 'Trenutačno nemamo potvrđene rezultate za prikaz.' }}</p>
         @else
             <div class="divide-y divide-[#2a2a2a]">
                 @foreach($recentFixtures as $f)
@@ -145,6 +145,9 @@
 
     {{-- BACK LINK --}}
     <div class="text-center">
+        @if(!empty($regionalLeague) && (empty($upcomingFixtures) || empty($recentFixtures)))
+            <a href="{{ $regionalLeague['source'] }}" class="block mb-3 text-sm text-[#CCFF00] hover:underline">{{ $regionalLeague['sourceLabel'] }}</a>
+        @endif
         <a href="/liga/{{ $slug }}" class="inline-flex items-center gap-2 text-[#CCFF00] hover:underline text-sm font-semibold">
             ← Natrag na {{ $leagueName }} rezultate
         </a>
