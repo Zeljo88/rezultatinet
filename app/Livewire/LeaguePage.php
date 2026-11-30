@@ -41,6 +41,10 @@ class LeaguePage extends Component
             'title' => 'La Liga', 'subtitle' => 'Španjolska · Nogomet', 'genitive' => 'La Lige',
             'source' => 'https://www.laliga.com/laliga-easports/clasificacion', 'sourceLabel' => 'Službena tablica La Lige',
         ],
+        'premier-league' => [
+            'title' => 'Premier League', 'subtitle' => 'Engleska · Nogomet', 'genitive' => 'Premier lige',
+            'source' => 'https://www.premierleague.com/en/tables/premier-league', 'sourceLabel' => 'Službena tablica Premier lige',
+        ],
     ];
 
     public League $league;
@@ -61,6 +65,9 @@ class LeaguePage extends Component
 
     #[Locked]
     public bool $laLigaArchive = false;
+
+    #[Locked]
+    public bool $premierLeagueArchive = false;
 
     // Request-local only: never trust a hydrated public season value.
     private ?string $recentSeasonLabel = null;
@@ -196,6 +203,7 @@ class LeaguePage extends Component
         $archiveRequested = request()->query('sezona') === (string) self::TABLE_ARCHIVE_SEASON;
         $this->bihArchive = $slug === 'premijer-liga-bih' && $archiveRequested;
         $this->laLigaArchive = $slug === 'la-liga' && $archiveRequested;
+        $this->premierLeagueArchive = $slug === 'premier-league' && $archiveRequested;
         $this->loadFixtures();
         if (!$this->isHnl() && $this->tableDisplay() === null) {
             $this->loadStandings();
@@ -351,16 +359,27 @@ class LeaguePage extends Component
     private function seasonStandings(): Collection
     {
         $leagueId = $this->league->id;
-        $latestSeason = Standing::selectRaw('MAX(season)')->where('league_id', $leagueId)
+        $eligibleSeasons = Standing::where('league_id', $leagueId)
             ->whereBetween('season', [1000, now()->year])
             ->whereIn('season', Fixture::select('season')->where('league_id', $leagueId)
                 ->where('kick_off', '<=', now()));
+        $latestSeason = $this->slug === 'premier-league'
+            ? $eligibleSeasons->select('season')->groupBy('season')
+                ->havingRaw('COUNT(*) = ?', [LeagueStandingsSync::CLUB_COUNTS[39]])->orderByDesc('season')->limit(1)
+            : $eligibleSeasons->selectRaw('MAX(season)');
+        $archive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive;
 
         $rows = Standing::with('team')->where('league_id', $leagueId)
-            ->where('season', $this->bihArchive || $this->laLigaArchive ? self::TABLE_ARCHIVE_SEASON : $latestSeason)
+            ->where('season', $archive ? self::TABLE_ARCHIVE_SEASON : $latestSeason)
             ->orderBy('rank')->orderBy('team_id')->get();
 
-        return $this->slug === 'la-liga' && $rows->count() !== LeagueStandingsSync::CLUB_COUNTS[140] ? new Collection : $rows;
+        $expected = match ($this->slug) {
+            'la-liga' => LeagueStandingsSync::CLUB_COUNTS[140],
+            'premier-league' => LeagueStandingsSync::CLUB_COUNTS[39],
+            default => null,
+        };
+
+        return $expected !== null && $rows->count() !== $expected ? new Collection : $rows;
     }
 
     private function tableDisplay(): ?array
@@ -713,10 +732,16 @@ class LeaguePage extends Component
         $season = $this->seasonLabel();
         $bihRound = $this->slug === 'premijer-liga-bih' ? BihLeagueRound::forSeason($this->league, $this->fixtureSeasonStart()) : null;
         $excluded = array_column($bihRound['matches'] ?? [], 'id');
-        $showTableArchive = $this->bihArchive || $this->laLigaArchive;
-        $tableArchiveUrl = in_array($this->slug, ['premijer-liga-bih', 'la-liga'], true)
-            && Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON)->exists()
+        $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive;
+        $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);
+        $hasArchive = match ($this->slug) {
+            'premijer-liga-bih', 'la-liga' => $archiveRows->exists(),
+            'premier-league' => $archiveRows->count() === LeagueStandingsSync::CLUB_COUNTS[39],
+            default => false,
+        };
+        $tableArchiveUrl = $hasArchive
             ? route('league.page', ['slug' => $this->slug, 'sezona' => self::TABLE_ARCHIVE_SEASON]) : null;
+        $headingSeason = $this->premierLeagueArchive && $hasArchive ? LeagueSeason::format(self::TABLE_ARCHIVE_SEASON) : $season;
 
         $seasonTitle = $season === LeagueSeason::FALLBACK ? '' : " {$season}";
         $metaTitleOverrides = [
@@ -733,6 +758,9 @@ class LeaguePage extends Component
             $metaTitle = "{$tableDisplay['title']} 2025/26 — Konačna tablica | rezultati.net";
         }
         $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
+        if ($this->premierLeagueArchive && $hasArchive) {
+            $metaDescription = "Konačni poredak klubova Premier lige za sezonu {$headingSeason}.";
+        }
         $ogImage = $this->league->logo_url ?: null;
 
         $data = [
@@ -746,6 +774,7 @@ class LeaguePage extends Component
             'showTableArchive' => $showTableArchive,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
+            'headingSeason'    => $headingSeason,
             'seoDescription'   => $this->getSeoDescription(),
             'seoUpcoming'      => $this->getUpcomingFixtures($excluded),
             'seoRecent'        => $this->getRecentFixtures($excluded),

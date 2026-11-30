@@ -32,7 +32,7 @@
         <div>
             @if(isset($seasonStandings))
                 <h1 class="text-2xl font-black text-white">{{ $tableDisplay['title'] }}</h1>
-                <p class="text-gray-400 text-sm">{{ $tableDisplay['subtitle'] }} @if($seasonLabel !== \App\Support\LeagueSeason::FALLBACK) · Sezona {{ $seasonLabel }} @endif</p>
+                <p class="text-gray-400 text-sm">{{ $tableDisplay['subtitle'] }} @if(($headingSeason ?? $seasonLabel) !== \App\Support\LeagueSeason::FALLBACK) · Sezona {{ $headingSeason ?? $seasonLabel }} @endif</p>
             @else
                 <h1 class="text-2xl font-black text-white">{{ $seoH1 }}</h1>
                 <p class="text-gray-500 text-sm">{{ $league->country }}</p>
@@ -183,7 +183,7 @@
         <nav aria-label="Sadržaj lige" class="flex flex-wrap gap-5 mb-4 text-sm font-semibold text-[#CCFF00]">
             <a href="#tablica" class="hover:underline">Tablica</a>
             <a href="#utakmice" class="hover:underline">Utakmice</a>
-            @if(in_array($slug, ['premijer-liga-bih', 'la-liga'], true))
+            @if(in_array($slug, ['premijer-liga-bih', 'la-liga', 'premier-league'], true))
                 <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
                 @if(!empty($tableArchiveUrl))
                     @if($showTableArchive ?? false)
