@@ -198,7 +198,10 @@
             @elseif(!empty($regionalLeague))
                 <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
             @endif
-            @if(\App\Support\LeagueScorerData::available($slug, $league))
+            @if($slug === 'snl' && !empty($tableArchiveUrl))
+                <a href="{{ $regionalArchive ? route('league.page', $slug) : $tableArchiveUrl }}" class="hover:underline">{{ $regionalArchive ? 'Aktualna sezona' : 'Arhiva 2025/26' }}</a>
+            @endif
+            @if(empty($regionalArchive) && \App\Support\LeagueScorerData::available($slug, $league))
                 <a href="{{ route('league.scorers', ['slug' => $slug]) }}" class="hover:underline">Strijelci</a>
             @endif
         </nav>
@@ -400,7 +403,7 @@
         @endif
 
         {{-- D) Upcoming fixtures --}}
-        @if(!empty($seoUpcoming) || (!empty($regionalLeague) && empty($leagueRound['hasPending'])))
+        @if(!empty($seoUpcoming) || (!empty($regionalLeague) && empty($regionalArchive) && empty($leagueRound['hasPending'])))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
             <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
                 Naredne utakmice — {{ $regionalLeague['title'] ?? $league->name }}

@@ -69,6 +69,9 @@ class LeaguePage extends Component
     #[Locked]
     public bool $premierLeagueArchive = false;
 
+    #[Locked]
+    public bool $regionalArchive = false;
+
     // Request-local only: never trust a hydrated public season value.
     private ?string $recentSeasonLabel = null;
     private ?int $fixtureSeason = null;
@@ -179,6 +182,7 @@ class LeaguePage extends Component
             };
         }
         $archiveRequested = request()->query('sezona') === (string) self::TABLE_ARCHIVE_SEASON;
+        $this->regionalArchive = $slug === 'snl' && $archiveRequested;
         $this->bihArchive = $slug === 'premijer-liga-bih' && $archiveRequested;
         $this->laLigaArchive = $slug === 'la-liga' && $archiveRequested;
         $this->premierLeagueArchive = $slug === 'premier-league' && $archiveRequested;
@@ -345,7 +349,7 @@ class LeaguePage extends Component
             ? $eligibleSeasons->select('season')->groupBy('season')
                 ->havingRaw('COUNT(*) = ?', [LeagueStandingsSync::CLUB_COUNTS[39]])->orderByDesc('season')->limit(1)
             : $eligibleSeasons->selectRaw('MAX(season)');
-        $archive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive;
+        $archive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive || $this->regionalArchive;
 
         $rows = Standing::with('team')->where('league_id', $leagueId)
             ->where('season', $archive ? self::TABLE_ARCHIVE_SEASON : $latestSeason)
@@ -373,7 +377,7 @@ class LeaguePage extends Component
 
     private function fixtureSeasonStart(): ?int
     {
-        return $this->fixtureSeason ??= LeagueSeason::recentStart($this->league);
+        return $this->regionalArchive ? self::TABLE_ARCHIVE_SEASON : ($this->fixtureSeason ??= LeagueSeason::recentStart($this->league));
     }
 
     /** Use fresh fixture data, otherwise avoid publishing a stale numeric season. */
@@ -711,11 +715,12 @@ class LeaguePage extends Component
         $tableDisplay = $this->tableDisplay();
         $leagueName = $regional['title'] ?? $this->league->name;
         $season = $this->seasonLabel();
-        $leagueRound = LeagueRound::forPage($this->slug, $this->league, $this->usesFixtureSeason() ? $this->fixtureSeasonStart() : null);
+        $leagueRound = $this->regionalArchive ? null : LeagueRound::forPage($this->slug, $this->league, $this->usesFixtureSeason() ? $this->fixtureSeasonStart() : null);
         $excluded = $leagueRound['ids'] ?? [];
-        $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive;
+        $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive || $this->regionalArchive;
         $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);
         $hasArchive = match ($this->slug) {
+            'snl' => Fixture::where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON)->exists(),
             'premijer-liga-bih', 'la-liga' => $archiveRows->exists(),
             'premier-league' => $archiveRows->count() === LeagueStandingsSync::CLUB_COUNTS[39],
             default => false,
@@ -738,6 +743,9 @@ class LeaguePage extends Component
         if ($showTableArchive && $tableArchiveUrl) {
             $metaTitle = "{$tableDisplay['title']} 2025/26 — Konačna tablica | rezultati.net";
         }
+        if ($this->regionalArchive) {
+            $metaTitle = "{$leagueName} 2025/26 — Arhiva rezultata | rezultati.net";
+        }
         $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
         if ($this->premierLeagueArchive && $hasArchive) {
             $metaDescription = "Konačni poredak klubova Premier lige za sezonu {$headingSeason}.";
@@ -757,7 +765,7 @@ class LeaguePage extends Component
             'seasonLabel'      => $this->seasonLabel(),
             'headingSeason'    => $headingSeason,
             'seoDescription'   => $this->getSeoDescription(),
-            'seoUpcoming'      => $this->getUpcomingFixtures($excluded),
+            'seoUpcoming'      => $this->regionalArchive ? [] : $this->getUpcomingFixtures($excluded),
             'seoRecent'        => $this->getRecentFixtures($excluded),
             'seoTopScorers'    => $this->isHnl() || $regional ? [] : $this->getTopScorers(),
             'seoStandings'     => array_slice($this->standings, 0, 8),

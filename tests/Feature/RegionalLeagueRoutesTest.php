@@ -73,6 +73,10 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
         }
         Livewire::flushState();
         $this->get($hub)->assertOk()->assertSee('Tablica za sezonu 2026/27 još nije dostupna.');
+        if ($slug === 'snl') {
+            $this->get($hub.'?sezona=2025')->assertOk()->assertSee('Tablica za sezonu 2025/26 još nije dostupna.')
+                ->assertSee('Arhivski domaćin')->assertDontSee('Sezona 2026/27');
+        }
         $this->get($hub.'/tablica')->assertStatus(301)->assertRedirect($hub);
         $this->get('/tablica/'.$slug)->assertStatus(301)->assertRedirect($hub);
         $this->get($hub.'/strijelci')->assertOk()->assertSee($title)->assertSee('2026/27')
