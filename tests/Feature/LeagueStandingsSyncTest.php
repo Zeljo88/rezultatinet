@@ -178,6 +178,57 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         Http::assertNotSent(fn (Request $r) => $r->url() !== 'https://v3.football.api-sports.io/standings?league=140&season=2026');
     }
 
+    public function test_premier_league_promotes_a_complete_current_table_and_keeps_the_archive_and_redirects(): void
+    {
+        DB::table('leagues')->insert(['id' => 39, 'api_league_id' => 39, 'name' => 'Premier League']);
+        foreach (range(11, 20) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}"]);
+        }
+        foreach (range(1, 20) as $id) {
+            DB::table('standings')->insert(['league_id' => 39, 'season' => 2025, 'team_id' => $id,
+                'rank' => $id, 'played' => 38, 'points' => 80 - $id]);
+        }
+        foreach (range(1, 10) as $id) {
+            DB::table('fixtures')->insert(['league_id' => 39, 'season' => 2026, 'home_team_id' => $id,
+                'away_team_id' => 10 + $id, 'kick_off' => '2026-12-12', 'status_short' => 'FT']);
+        }
+        DB::table('fixtures')->insert(['league_id' => 39, 'season' => 2025, 'home_team_id' => 1,
+            'away_team_id' => 11, 'kick_off' => '2026-05-24', 'status_short' => 'FT']);
+
+        DB::table('standings')->insert(['league_id' => 39, 'season' => 2026, 'team_id' => 1, 'rank' => 1, 'points' => 99]);
+        $archive = DB::table('standings')->where(['league_id' => 39, 'season' => 2025])->orderBy('id')->get()->all();
+        $before = $this->snapshot();
+        $valid = $this->response(39, 20);
+        $incomplete = $valid;
+        array_pop($incomplete['response'][0]['league']['standings'][0]);
+        Http::fakeSequence()->push($incomplete)->push($valid)->push($valid);
+
+        $this->get('/liga/premier-league')->assertOk()
+            ->assertSee('Poredak klubova Premier lige za sezonu 2025/26')->assertSee('Prikazan je arhivski poredak.');
+        $this->artisan('sync:standings --league=39')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+        $this->artisan('sync:standings --league=39')->assertSuccessful();
+        $this->assertSame(20, DB::table('standings')->where(['league_id' => 39, 'season' => 2026])->count());
+
+        $this->get('/liga/premier-league')->assertOk()
+            ->assertSee('Poredak klubova Premier lige za sezonu 2026/27')->assertSee('Konačna tablica 2025/26')
+            ->assertDontSee('Prikazan je arhivski poredak.');
+        $this->get('/liga/premier-league?sezona=2025')->assertOk()
+            ->assertSee('Poredak klubova Premier lige za sezonu 2025/26')->assertSee('Konačni poredak')
+            ->assertSee('<link rel="canonical" href="'.url('/liga/premier-league').'?sezona=2025">', false);
+        foreach (['/tablica/premier-league', '/liga/premier-league/tablica'] as $legacy) {
+            $this->get($legacy)->assertStatus(301)->assertRedirect('/liga/premier-league');
+        }
+
+        $first = $this->snapshot();
+        $this->travel(1)->day();
+        $this->artisan('sync:standings --league=39')->assertSuccessful();
+        $this->assertEquals($first, $this->snapshot());
+        $this->assertEquals($archive, DB::table('standings')->where(['league_id' => 39, 'season' => 2025])->orderBy('id')->get()->all());
+        Http::assertSentCount(3);
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://v3.football.api-sports.io/standings?league=39&season=2026');
+    }
+
     public static function invalidResponses(): array
     {
         return [
