@@ -25,6 +25,10 @@ class LeaguePage extends Component
     private const TABLE_ARCHIVE_SEASON = 2025;
 
     private const TABLE_DISPLAY = [
+        'superliga-srbija' => [
+            'title' => 'Super liga Srbije', 'subtitle' => 'Srbija · Nogomet', 'genitive' => 'Super lige Srbije',
+            'showGoals' => true, 'source' => 'https://fss.rs/takmicenje/mozzart-bet-super-liga-srbije-26-27/?script=lat', 'sourceLabel' => 'Službena tablica Fudbalskog saveza Srbije',
+        ],
         'premijer-liga-bih' => [
             'title' => 'Premijer liga BiH', 'subtitle' => 'WWIN liga Bosne i Hercegovine', 'genitive' => 'Premijer lige BiH',
             'source' => 'https://www.nfsbih.ba/takmicenja/nogomet-muskarci/wwin-liga-bih/', 'sourceLabel' => 'Službena tablica NS/FS BiH',
@@ -182,7 +186,7 @@ class LeaguePage extends Component
             };
         }
         $archiveRequested = request()->query('sezona') === (string) self::TABLE_ARCHIVE_SEASON;
-        $this->regionalArchive = $slug === 'snl' && $archiveRequested;
+        $this->regionalArchive = in_array($slug, ['snl', 'superliga-srbija'], true) && $archiveRequested;
         $this->bihArchive = $slug === 'premijer-liga-bih' && $archiveRequested;
         $this->laLigaArchive = $slug === 'la-liga' && $archiveRequested;
         $this->premierLeagueArchive = $slug === 'premier-league' && $archiveRequested;
@@ -357,6 +361,7 @@ class LeaguePage extends Component
 
         $expected = match ($this->slug) {
             'snl' => LeagueStandingsSync::CLUB_COUNTS[373],
+            'superliga-srbija' => $this->regionalArchive ? 8 : LeagueStandingsSync::CLUB_COUNTS[286],
             'la-liga' => LeagueStandingsSync::CLUB_COUNTS[140],
             'premier-league' => LeagueStandingsSync::CLUB_COUNTS[39],
             default => null,
@@ -372,7 +377,7 @@ class LeaguePage extends Component
 
     private function usesFixtureSeason(): bool
     {
-        return $this->slug === 'premijer-liga-bih' || LeagueRoute::regional($this->slug) !== null;
+        return in_array($this->slug, ['premijer-liga-bih', 'superliga-srbija'], true) || LeagueRoute::regional($this->slug) !== null;
     }
 
     private function fixtureSeasonStart(): ?int
@@ -437,7 +442,7 @@ class LeaguePage extends Component
             ->orderBy('kick_off')
             ->take(5)
             ->get();
-        $paths = LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
+        $paths = $this->slug === 'superliga-srbija' || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
 
         return $fixtures->map(fn($f) => [
                 'kick_off'       => $f->kick_off,
@@ -469,7 +474,7 @@ class LeaguePage extends Component
             ->orderByDesc('kick_off')
             ->take(5)
             ->get();
-        $paths = LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
+        $paths = $this->slug === 'superliga-srbija' || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
 
         return $fixtures->map(function ($fixture) use ($paths) {
                 $slug = MatchRoute::slugFor($fixture);
@@ -713,6 +718,10 @@ class LeaguePage extends Component
 
         $regional = LeagueRoute::regional($this->slug);
         $tableDisplay = $this->tableDisplay();
+        if ($this->regionalArchive && $this->slug === 'superliga-srbija') {
+            $tableDisplay['source'] = 'https://fss.rs/takmicenje/mozzart-bet-super-liga-srbije-25-26-play-off/?script=lat';
+            $tableDisplay['archiveLabel'] = 'Konačni poredak skupine za prvaka (8 klubova)';
+        }
         $leagueName = $regional['title'] ?? $this->league->name;
         $season = $this->seasonLabel();
         $leagueRound = $this->regionalArchive ? null : LeagueRound::forPage($this->slug, $this->league, $this->usesFixtureSeason() ? $this->fixtureSeasonStart() : null);
@@ -720,6 +729,7 @@ class LeaguePage extends Component
         $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive || $this->regionalArchive;
         $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);
         $hasArchive = match ($this->slug) {
+            'superliga-srbija' => $archiveRows->count() === 8,
             'snl' => Fixture::where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON)->exists(),
             'premijer-liga-bih', 'la-liga' => $archiveRows->exists(),
             'premier-league' => $archiveRows->count() === LeagueStandingsSync::CLUB_COUNTS[39],
