@@ -411,7 +411,9 @@ class LeaguePage extends Component
             return $this->recentSeasonLabel;
         }
 
-        return LeagueSeason::label($this->league);
+        $label = LeagueSeason::label($this->league);
+
+        return $this->slug === 'major-league-soccer' && $label === '2026/27' ? '2026' : $label;
     }
 
     /** Return SEO-rich H1 string */

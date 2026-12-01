@@ -5,6 +5,7 @@ use App\Models\League;
 use App\Models\PlayerStat;
 use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
+use App\Support\LeagueScorerData;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -18,41 +19,17 @@ class LeagueScorers extends Component
     public ?League $league = null;
     public array $scorers = [];
 
-    protected array $slugMap = [
-        'hnl'                 => 210,
-        'superliga-srbija'    => 286,
-        'premijer-liga-bih'   => 315,
-        'champions-liga'      => 2,
-        'europa-liga'         => 3,
-        'konferencijska-liga' => 848,
-        'premier-league'      => 39,
-        'la-liga'             => 140,
-        'serie-a'             => 135,
-        'bundesliga'          => 78,
-        'ligue-1'             => 61,
-        'prva-liga-srbija'    => 287,
-        'first-nl-hrvatska'   => 211,
-        'hnl-2'               => 946,
-        'prva-liga-fbih'      => 316,
-        'prva-liga-rs'        => 317,
-        'kup-hrvatska'        => 212,
-        'kup-bosna'           => 314,
-        'kup-srbija'          => 732,
-    ];
-
     public function mount(string $slug): void
     {
         $this->slug = $slug;
-        $this->league = LeagueRoute::resolve($slug, $this->slugMap[$slug] ?? null);
+        $this->league = LeagueScorerData::league($slug);
         $this->loadScorers();
     }
 
     protected function loadScorers(): void
     {
-        $season = $this->usesFixtureSeason()
-            ? LeagueSeason::recentStart($this->league)
-            : ($this->league->current_season ?? (now()->month < 8 ? now()->year - 1 : now()->year));
-        if ($season === null) {
+        $season = LeagueScorerData::season($this->slug, $this->league);
+        if ($this->slug === 'hnl' || $season === null) {
             $this->scorers = [];
             return;
         }
@@ -77,20 +54,6 @@ class LeagueScorers extends Component
                 'appearances'  => $s->appearances ?? 0,
             ])
             ->toArray();
-    }
-
-    protected function seasonLabel(): string
-    {
-        if ($this->usesFixtureSeason()) {
-            return LeagueSeason::format(LeagueSeason::recentStart($this->league));
-        }
-        $s = (int) ($this->league->current_season ?? date('Y'));
-        return $s . '/' . substr((string)($s + 1), -2);
-    }
-
-    private function usesFixtureSeason(): bool
-    {
-        return $this->slug === 'hnl' || LeagueRoute::regional($this->slug) !== null;
     }
 
     protected function buildSchemaBlocks(string $leagueName): array
@@ -118,10 +81,14 @@ class LeagueScorers extends Component
     {
         $regional = LeagueRoute::regional($this->slug);
         $leagueName  = $regional['title'] ?? $this->league->name;
-        $season      = $this->seasonLabel();
+        $start       = LeagueScorerData::season($this->slug, $this->league);
+        $season      = LeagueSeason::format($start);
+        $hnlTable    = $this->slug === 'hnl' ? LeagueScorerData::verifiedHnl($start) : null;
         $metaTitle   = "{$leagueName} {$season} Strijelci — Lista Strijelaca | rezultati.net";
         $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi, asistencije i statistike svih igrača na rezultati.net.";
-        if ($this->slug === 'hnl' && !$this->scorers) {
+        if ($hnlTable) {
+            $metaDescription = "Strijelci HNL-a {$season}. Golovi i klubovi nakon utakmica odigranih do {$hnlTable['through']}";
+        } elseif ($this->slug === 'hnl') {
             $metaDescription = "HNL {$season} — dostupnost podataka o strijelcima i službena lista.";
         } elseif ($regional && !$this->scorers) {
             $metaDescription = "{$leagueName} {$season} — dostupnost podataka o strijelcima.";
@@ -132,6 +99,7 @@ class LeagueScorers extends Component
             'season'     => $season,
             'leagueName' => $leagueName,
             'regionalLeague' => $regional,
+            'hnlTable' => $hnlTable,
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
