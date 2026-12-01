@@ -176,6 +176,54 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $this->assertEquals($saved, $this->snapshot());
     }
 
+    public function test_serbian_refresh_keeps_the_championship_archive_and_hands_over_to_the_next_round(): void
+    {
+        DB::table('leagues')->insert(['id' => 8, 'api_league_id' => 286, 'name' => 'Super Liga', 'country' => 'Serbia']);
+        foreach (range(11, 14) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}", 'slug' => "klub-{$id}"]);
+        }
+        foreach (range(1, 8) as $rank) {
+            DB::table('standings')->insert(['league_id' => 8, 'season' => 2025, 'team_id' => $rank, 'rank' => $rank, 'points' => 80 - $rank]);
+        }
+        foreach (range(1, 7) as $id) {
+            DB::table('fixtures')->insert(['league_id' => 8, 'season' => 2026, 'home_team_id' => $id, 'away_team_id' => $id + 7,
+                'kick_off' => '2026-12-12 14:00:00', 'round' => 'Regular Season - 17', 'status_short' => 'FT']);
+        }
+        $game = DB::table('fixtures')->insertGetId(['league_id' => 8, 'season' => 2026, 'home_team_id' => 1, 'away_team_id' => 8,
+            'kick_off' => '2027-01-08 14:00:00', 'round' => 'Regular Season - 18', 'status_short' => 'NS']);
+        DB::table('fixtures')->insert(['league_id' => 8, 'season' => 2026, 'home_team_id' => 2, 'away_team_id' => 9,
+            'kick_off' => '2027-01-16 14:00:00', 'round' => 'Regular Season - 19', 'status_short' => 'NS']);
+        $before = $this->response(286, 14);
+        $after = $before;
+        foreach ([0 => 'home', 7 => 'away'] as $index => $venue) {
+            $row = &$after['response'][0]['league']['standings'][0][$index];
+            foreach (['all', $venue] as $scope) {
+                $row[$scope]['played']++;
+                $row[$scope]['draw']++;
+            }
+            $row['points']++;
+            unset($row);
+        }
+        $archive = fn () => DB::table('standings')->where(['league_id' => 8, 'season' => 2025])->orderBy('rank')->get()->all();
+        $savedArchive = $archive();
+        Http::fakeSequence()->push($before)->push($before)->push($after)->push($after);
+        $this->artisan('sync:standings --league=286')->assertSuccessful();
+        $this->get('/liga/superliga-srbija')->assertOk()->assertSee('18. kolo')->assertSee('Poredak klubova Super lige Srbije za sezonu 2026/27');
+        $this->get('/liga/superliga-srbija?sezona=2025')->assertOk()->assertSee('Konačni poredak skupine za prvaka (8 klubova)')->assertDontSee('18. kolo');
+        $this->travelTo(Carbon::parse('2027-01-08 18:00 UTC'));
+        DB::table('fixtures')->where('id', $game)->update(['status_short' => 'FT']);
+        DB::table('fixture_scores')->insert(['fixture_id' => $game, 'home_fulltime' => 0, 'away_fulltime' => 0]);
+        $this->get('/liga/superliga-srbija/raspored')->assertOk()->assertSee('19. kolo')->assertSee('klub-1-vs-klub-8-08-01-2027');
+        $this->artisan('sync:standings --league=286')->assertFailed();
+        $this->artisan('sync:standings --league=286')->assertSuccessful();
+        $this->assertDatabaseHas('standings', ['league_id' => 8, 'season' => 2026, 'team_id' => 8, 'points' => 1, 'played' => 2]);
+        $snapshot = $this->snapshot();
+        $this->travel(1)->hour();
+        $this->artisan('sync:standings --league=286')->assertSuccessful();
+        $this->assertEquals($snapshot, $this->snapshot());
+        $this->assertEquals($savedArchive, $archive());
+    }
+
     public function test_la_liga_requires_twenty_current_clubs_and_keeps_the_public_archive(): void
     {
         DB::table('leagues')->insert(['id' => 8, 'api_league_id' => 140, 'name' => 'La Liga']);

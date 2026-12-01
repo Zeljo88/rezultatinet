@@ -11,7 +11,7 @@
             @endphp
             <p class="mt-1 text-sm text-gray-300">Sezona {{ $tableSeason }}</p>
             @if($showTableArchive ?? false)
-                <p class="mt-1 text-sm text-gray-400">Konačni poredak</p>
+                <p class="mt-1 text-sm text-gray-400">{{ $tableDisplay['archiveLabel'] ?? 'Konačni poredak' }}</p>
             @elseif($seasonLabel !== \App\Support\LeagueSeason::FALLBACK && $seasonLabel !== $tableSeason)
                 <p class="mt-1 text-sm text-gray-400">Za sezonu {{ $seasonLabel }} još nemamo tablicu. Prikazan je arhivski poredak.</p>
             @elseif($seasonLabel === \App\Support\LeagueSeason::FALLBACK)

@@ -13,6 +13,7 @@ final class LeagueRound
     private const PAGE_ZONES = [
         'premijer-liga-bih' => 'Europe/Sarajevo',
         'snl' => 'Europe/Ljubljana',
+        'superliga-srbija' => 'Europe/Belgrade',
     ];
 
     public static function forPage(string $slug, League $league, ?int $season): ?array
@@ -67,7 +68,7 @@ final class LeagueRound
         $matches = $fixtures->filter(fn (Fixture $fixture) => $showRound && self::number($fixture) === $round)
             ->loadMissing(['homeTeam', 'awayTeam', 'score']);
         $lastKickoff = $matches->last()?->kick_off;
-        $includeEarlier = $homepage || $zone === 'Europe/Ljubljana';
+        $includeEarlier = $homepage || in_array($zone, ['Europe/Ljubljana', 'Europe/Belgrade'], true);
         $rearranged = $fixtures->filter(fn (Fixture $fixture) => $includeEarlier && self::number($fixture) < $round
             && (in_array($fixture->status_short, self::LIVE, true)
                 || ($fixture->status_short === 'NS' && ! FootballFixtureStatus::isOverdue('NS', $fixture->kick_off, $now)))
@@ -79,7 +80,11 @@ final class LeagueRound
             $now, $zone ?? ($hnl ? MatchTime::ZONE : 'Europe/Sarajevo'));
 
         return [
-            'localLabel' => $zone === 'Europe/Ljubljana' ? 'Lokalno vrijeme u Sloveniji' : 'Lokalno vrijeme u Bosni i Hercegovini',
+            'localLabel' => match ($zone) {
+                'Europe/Ljubljana' => 'Lokalno vrijeme u Sloveniji',
+                'Europe/Belgrade' => 'Lokalno vrijeme u Srbiji',
+                default => 'Lokalno vrijeme u Bosni i Hercegovini',
+            },
             'number' => $round,
             'ids' => $matches->concat($rearranged)->pluck('id')->all(),
             'hasPending' => $rearranged->isNotEmpty() || $matches->contains(fn ($f) => $f->status_short === 'NS' && $f->kick_off->gt($now)),

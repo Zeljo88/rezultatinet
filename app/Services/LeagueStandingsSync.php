@@ -14,7 +14,7 @@ use UnexpectedValueException;
 
 final class LeagueStandingsSync
 {
-    public const CLUB_COUNTS = [315 => 10, 373 => 10, 78 => 18, 61 => 18, 140 => 20, 39 => 20];
+    public const CLUB_COUNTS = [315 => 10, 373 => 10, 286 => 14, 78 => 18, 61 => 18, 140 => 20, 39 => 20];
 
     public function __construct(private readonly ApiFootballService $api) {}
 

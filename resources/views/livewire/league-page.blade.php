@@ -195,10 +195,10 @@
                         <a href="{{ $tableArchiveUrl }}#tablica" class="hover:underline">Konačna tablica 2025/26</a>
                     @endif
                 @endif
-            @elseif(!empty($regionalLeague))
+            @elseif(!empty($regionalLeague) || $slug === 'superliga-srbija')
                 <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
             @endif
-            @if($slug === 'snl' && !empty($tableArchiveUrl))
+            @if(in_array($slug, ['snl', 'superliga-srbija'], true) && !empty($tableArchiveUrl))
                 <a href="{{ $regionalArchive ? route('league.page', $slug) : $tableArchiveUrl }}" class="hover:underline">{{ $regionalArchive ? 'Aktualna sezona' : 'Arhiva 2025/26' }}</a>
             @endif
             @if(empty($regionalArchive) && \App\Support\LeagueScorerData::available($slug, $league))
