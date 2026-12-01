@@ -21,7 +21,7 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
 
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, country TEXT, current_season INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
-        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER, league_id INTEGER, season INTEGER, kick_off TEXT, round TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, goals_home INTEGER, goals_away INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
         DB::statement('CREATE TABLE fixture_events (id INTEGER PRIMARY KEY, fixture_id INTEGER)');
         DB::statement('CREATE TABLE fixture_lineups (id INTEGER PRIMARY KEY, fixture_id INTEGER, team_side TEXT)');
@@ -73,6 +73,10 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
         }
         Livewire::flushState();
         $this->get($hub)->assertOk()->assertSee('Tablica za sezonu 2026/27 još nije dostupna.');
+        if ($slug === 'snl') {
+            $this->get($hub.'?sezona=2025')->assertOk()->assertSee('Tablica za sezonu 2025/26 još nije dostupna.')
+                ->assertSee('Arhivski domaćin')->assertDontSee('Sezona 2026/27');
+        }
         $this->get($hub.'/tablica')->assertStatus(301)->assertRedirect($hub);
         $this->get('/tablica/'.$slug)->assertStatus(301)->assertRedirect($hub);
         $this->get($hub.'/strijelci')->assertOk()->assertSee($title)->assertSee('2026/27')
@@ -91,6 +95,19 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
             $this->get('/utakmica/'.$path)->assertOk();
         }
         Http::assertNothingSent();
+    }
+
+    public function test_nzs_confirmed_kickoff_survives_a_provider_replay_and_accepts_a_later_reschedule(): void
+    {
+        $this->fixture(40, 1, 2026, '2026-12-04 14:00:00', 'NS', 1, 2);
+        DB::table('fixtures')->where('id', 40)->update(['api_fixture_id' => 1558054]);
+        $fixture = \App\Models\Fixture::findOrFail(40);
+        $fixture->timestamps = false;
+        foreach (['16:30' => '14:00', '18:00' => '18:00'] as $incoming => $expected) {
+            $fixture->kick_off = '2026-12-04 '.$incoming.':00';
+            $fixture->save();
+            $this->assertSame($expected, $fixture->refresh()->kick_off->format('H:i'));
+        }
     }
 
     private function fixture(int $id, int $league, int $season, string $kickoff, string $status, int $home, int $away): void
