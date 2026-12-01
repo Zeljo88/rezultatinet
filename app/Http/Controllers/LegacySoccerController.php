@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\RedirectResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 final class LegacySoccerController extends Controller
 {
@@ -26,7 +26,7 @@ final class LegacySoccerController extends Controller
         'summer-olympics-2012/concacaf-qualification-group-b',
     ];
 
-    public function __invoke(string $path): RedirectResponse
+    public function __invoke(string $path): Response
     {
         $path = rtrim($path, '/');
         $destination = self::DESTINATIONS[$path] ?? null;
@@ -34,6 +34,8 @@ final class LegacySoccerController extends Controller
             return redirect($destination, 301);
         }
 
-        abort(in_array($path, self::RETIRED, true) ? 410 : 404);
+        abort_unless(in_array($path, self::RETIRED, true), 404);
+
+        return response()->view('errors.410', status: 410);
     }
 }
