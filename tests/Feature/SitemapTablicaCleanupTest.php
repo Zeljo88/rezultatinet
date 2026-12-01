@@ -163,6 +163,24 @@ class SitemapTablicaCleanupTest extends TestCase
         }
     }
 
+    public function test_verified_final_archives_require_a_complete_season(): void
+    {
+        foreach (['hnl' => 10, 'la-liga' => 20, 'premier-league' => 20, 'bundesliga' => 18] as $slug => $clubs) {
+            $leagueId = DB::table('leagues')->where('api_league_id', self::API_LEAGUE_IDS[$slug])->value('id');
+            foreach (range(1, $clubs) as $rank) {
+                DB::table('standings')->insert(['league_id' => $leagueId, 'season' => 2025, 'team_id' => $rank,
+                    'rank' => $rank, 'played' => $slug === 'hnl' ? 36 : 38]);
+            }
+        }
+        $this->get('/sitemap-leagues.xml')->assertOk()->assertSee('hnl?sezona=2025')
+            ->assertSee('la-liga?sezona=2025')->assertSee('premier-league?sezona=2025')->assertDontSee('bundesliga?sezona=2025');
+        foreach (['hnl' => ['played' => 35], 'la-liga' => ['rank' => 2], 'premier-league' => ['season' => 2026]] as $slug => $change) {
+            $leagueId = DB::table('leagues')->where('api_league_id', self::API_LEAGUE_IDS[$slug])->value('id');
+            DB::table('standings')->where('league_id', $leagueId)->where('rank', 1)->update($change);
+        }
+        $this->get('/sitemap-leagues.xml')->assertOk()->assertDontSee('?sezona=2025');
+    }
+
     public function test_sitemap_index_child_structure_is_unchanged(): void
     {
         $response = $this->get('/sitemap.xml')->assertOk();
@@ -214,6 +232,7 @@ class SitemapTablicaCleanupTest extends TestCase
                 $table->unsignedSmallInteger('season')->nullable();
                 $table->unsignedBigInteger('team_id')->nullable();
                 $table->unsignedInteger('rank')->nullable();
+                $table->unsignedInteger('played')->nullable();
             });
             $this->createdTables[] = 'standings';
         }

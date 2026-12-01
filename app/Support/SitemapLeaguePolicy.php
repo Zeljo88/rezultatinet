@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Models\Standing;
+
 final class SitemapLeaguePolicy
 {
     /** @var list<string> */
@@ -27,6 +29,33 @@ final class SitemapLeaguePolicy
         'superliga-kosova',
         'prva-liga-makedonije',
     ];
+
+    /** Existing 2025/26 archive routes and their final club counts. */
+    private const FINAL_ARCHIVES = ['hnl' => 10, 'la-liga' => 20, 'premier-league' => 20];
+
+    public static function finalArchiveUrls(): array
+    {
+        $rows = Standing::query()
+            ->join('leagues', 'leagues.id', '=', 'standings.league_id')
+            ->whereIn('leagues.api_league_id', array_map(LeagueRoute::id(...), array_keys(self::FINAL_ARCHIVES)))
+            ->where('standings.season', 2025)
+            ->orderBy('standings.rank')
+            ->get(['leagues.api_league_id', 'standings.team_id', 'standings.rank', 'standings.played'])
+            ->groupBy('api_league_id');
+
+        $urls = [];
+        foreach (self::FINAL_ARCHIVES as $slug => $clubs) {
+            $table = $rows->get(LeagueRoute::id($slug), collect());
+            $finalGames = $slug === 'hnl' ? 36 : 38;
+            if ($table->pluck('rank')->map(fn ($rank) => (int) $rank)->all() === range(1, $clubs)
+                && $table->pluck('team_id')->filter()->unique()->count() === $clubs
+                && $table->every(fn ($row) => (int) $row->played === $finalGames)) {
+                $urls[] = route('league.page', ['slug' => $slug, 'sezona' => 2025]);
+            }
+        }
+
+        return $urls;
+    }
 
     public static function routePattern(): string
     {
