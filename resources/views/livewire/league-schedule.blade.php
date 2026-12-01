@@ -60,12 +60,12 @@
         </div>
     </div>
 
-    @if(!empty($bihRound))
-        @include('livewire.partials.bih-league-round')
+    @if(!empty($leagueRound))
+        @include('livewire.partials.league-round')
     @endif
 
     {{-- UPCOMING FIXTURES --}}
-    @if($seasonAvailable && !$archive)
+    @if($seasonAvailable && !$archive && (!empty($upcomingFixtures) || empty($leagueRound['hasPending'])))
     <section class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
         <h2 class="text-base font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
             📅 Sljedeće utakmice

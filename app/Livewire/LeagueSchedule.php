@@ -138,8 +138,8 @@ class LeagueSchedule extends Component
         $fixtureSeason = $recentSeasonOnly ? LeagueSeason::recentStart($this->league) : $latestResult?->season;
         $fixtureSeason = $fixtureSeason === null ? null : (int) $fixtureSeason;
         $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS));
-        $bihRound = $isBih ? LeagueRound::forSeason($this->league, $fixtureSeason) : null;
-        $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, array_column($bihRound['matches'] ?? [], 'id'));
+        $leagueRound = LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
+        $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, $leagueRound['ids'] ?? []);
 
         $leagueName   = $regional['title'] ?? ($isBih ? 'Premijer liga BiH' : $this->league->name);
         $season = LeagueSeason::format($fixtureSeason);
@@ -158,7 +158,7 @@ class LeagueSchedule extends Component
         return view('livewire.league-schedule', [
             'season'     => $season,
             'leagueName' => $leagueName,
-            'bihRound'   => $bihRound,
+            'leagueRound' => $leagueRound,
             'regionalLeague' => $regional,
             'archive' => $archive,
             'seasonAvailable' => $fixtureSeason !== null,

@@ -16,6 +16,22 @@ class Fixture extends Model
         'lineups_fetched_at' => 'datetime',
     ];
 
+    // Apply federation-confirmed corrections only to the specific conflicting provider timestamp.
+    private const KICKOFF_CORRECTIONS = [
+        // NZS, Aluminij–Mura on 4 December 2026 at 15:00 in Ljubljana.
+        1558054 => ['2026-12-04 16:30:00', '2026-12-04 14:00:00'],
+    ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $fixture): void {
+            $correction = self::KICKOFF_CORRECTIONS[$fixture->api_fixture_id] ?? null;
+            if ($correction && $fixture->isDirty('kick_off') && $fixture->kick_off?->utc()->format('Y-m-d H:i:s') === $correction[0]) {
+                $fixture->kick_off = $correction[1];
+            }
+        });
+    }
+
     public function league()    { return $this->belongsTo(League::class); }
     public function homeTeam()  { return $this->belongsTo(Team::class, 'home_team_id'); }
     public function awayTeam()  { return $this->belongsTo(Team::class, 'away_team_id'); }

@@ -31,6 +31,9 @@
                         <th scope="col" class="hidden px-2 sm:table-cell"><abbr title="Pobjede">P</abbr></th>
                         <th scope="col" class="hidden px-2 sm:table-cell"><abbr title="Neriješene">N</abbr></th>
                         <th scope="col" class="hidden px-2 sm:table-cell"><abbr title="Porazi">I</abbr></th>
+                        @if($tableDisplay['showGoals'] ?? false)
+                            <th scope="col" class="px-2"><abbr title="Postignuti i primljeni golovi">G</abbr></th>
+                        @endif
                         <th scope="col" class="px-2"><abbr title="Gol-razlika">GR</abbr></th>
                         <th scope="col" class="px-3">Bodovi</th>
                     </tr>
@@ -50,6 +53,9 @@
                             <td class="hidden px-2 sm:table-cell">{{ $row->win ?? '–' }}</td>
                             <td class="hidden px-2 sm:table-cell">{{ $row->draw ?? '–' }}</td>
                             <td class="hidden px-2 sm:table-cell">{{ $row->lose ?? '–' }}</td>
+                            @if($tableDisplay['showGoals'] ?? false)
+                                <td class="px-2">{{ $row->goals_for }}:{{ $row->goals_against }}</td>
+                            @endif
                             <td class="px-2">{{ $row->goal_diff > 0 ? '+'.$row->goal_diff : ($row->goal_diff ?? '–') }}</td>
                             <td class="px-3 font-bold text-white">{{ $row->points ?? '–' }}</td>
                         </tr>
@@ -68,5 +74,5 @@
             @if($changes->count() !== $seasonStandings->count()) Datum izmjene nije dostupan za sve klubove. @endif
         </p>
     @endif
-    <a href="{{ $tableDisplay['source'] }}" class="inline-block px-4 pb-3 text-sm font-semibold text-[#CCFF00] hover:underline">{{ $tableDisplay['sourceLabel'] }}</a>
+    <a href="{{ $tableDisplay['tableSource'] ?? $tableDisplay['source'] }}" class="inline-block px-4 pb-3 text-sm font-semibold text-[#CCFF00] hover:underline">{{ $tableDisplay['sourceLabel'] }}</a>
 </section>

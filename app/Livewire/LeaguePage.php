@@ -352,6 +352,7 @@ class LeaguePage extends Component
             ->orderBy('rank')->orderBy('team_id')->get();
 
         $expected = match ($this->slug) {
+            'snl' => LeagueStandingsSync::CLUB_COUNTS[373],
             'la-liga' => LeagueStandingsSync::CLUB_COUNTS[140],
             'premier-league' => LeagueStandingsSync::CLUB_COUNTS[39],
             default => null,
@@ -710,8 +711,8 @@ class LeaguePage extends Component
         $tableDisplay = $this->tableDisplay();
         $leagueName = $regional['title'] ?? $this->league->name;
         $season = $this->seasonLabel();
-        $bihRound = $this->slug === 'premijer-liga-bih' ? LeagueRound::forSeason($this->league, $this->fixtureSeasonStart()) : null;
-        $excluded = array_column($bihRound['matches'] ?? [], 'id');
+        $leagueRound = LeagueRound::forPage($this->slug, $this->league, $this->usesFixtureSeason() ? $this->fixtureSeasonStart() : null);
+        $excluded = $leagueRound['ids'] ?? [];
         $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive;
         $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);
         $hasArchive = match ($this->slug) {
@@ -749,7 +750,7 @@ class LeaguePage extends Component
             'seasonStandings'  => $tableDisplay ? $this->seasonStandings() : null,
             'hnlFreshness'     => $this->isHnl() ? $this->hnlFreshness() : null,
             'hnlTable'         => $hnlTable,
-            'bihRound'         => $bihRound,
+            'leagueRound'      => $leagueRound,
             'tableArchiveUrl'  => $tableArchiveUrl,
             'showTableArchive' => $showTableArchive,
             'seoH1'            => $this->getSeoH1(),

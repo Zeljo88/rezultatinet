@@ -262,6 +262,7 @@ class SitemapTablicaCleanupTest extends TestCase
                 $table->unsignedBigInteger('league_id');
                 $table->unsignedSmallInteger('season')->nullable();
                 $table->dateTime('kick_off')->nullable();
+                $table->string('round')->nullable();
                 $table->string('status_short')->nullable();
             });
             $this->createdTables[] = 'fixtures';

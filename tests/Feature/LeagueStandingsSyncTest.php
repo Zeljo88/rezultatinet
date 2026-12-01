@@ -26,10 +26,10 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $quota->shouldReceive('reserve')->with('standings', 'SyncStandings')->andReturn(['allowed' => true]);
         $quota->shouldReceive('record')->andReturnNull();
 
-        DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT)');
+        DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, country TEXT)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, api_team_id INTEGER UNIQUE, name TEXT, slug TEXT)');
         DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, home_team_id INTEGER, away_team_id INTEGER, kick_off TEXT, status_short TEXT, round TEXT)');
-        DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER)');
+        DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
         DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER)');
         Schema::create('standings', function (Blueprint $t) {
             $t->id();
@@ -135,6 +135,45 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $this->travel(1)->day();
         $this->artisan('sync:standings --league=315')->assertSuccessful();
         $this->assertEquals($first, $this->snapshot());
+    }
+
+    public function test_slovenian_rearrangement_becomes_a_result_and_the_complete_table_can_be_replayed(): void
+    {
+        DB::table('leagues')->where('id', 6)->update(['api_league_id' => 373, 'country' => 'Slovenia']);
+        DB::table('fixtures')->where('season', 2026)->update(['round' => 'Regular Season - 17']);
+        $rescheduled = DB::table('fixtures')->insertGetId(['league_id' => 6, 'season' => 2026, 'home_team_id' => 1,
+            'away_team_id' => 2, 'round' => 'Regular Season - 6', 'kick_off' => '2027-01-08 16:30:00', 'status_short' => 'NS']);
+        DB::table('fixtures')->insert(['league_id' => 6, 'season' => 2026, 'home_team_id' => 3,
+            'away_team_id' => 4, 'round' => 'Regular Season - 18', 'kick_off' => '2027-01-09 14:00:00', 'status_short' => 'NS']);
+        $before = $this->response(373);
+        $after = $before;
+        foreach ([0 => 'home', 1 => 'away'] as $i => $venue) {
+            $row = &$after['response'][0]['league']['standings'][0][$i];
+            foreach (['all', $venue] as $scope) {
+                $row[$scope]['played']++;
+                $row[$scope]['draw']++;
+            }
+            $row['points']++;
+            unset($row);
+        }
+        Http::fakeSequence()->push($before)->push($before)->push($after)->push($after);
+        $this->artisan('sync:standings --league=373')->assertSuccessful();
+        foreach (['/liga/snl', '/liga/snl/raspored'] as $path) {
+            $this->get($path)->assertOk()->assertSee('Zaostala utakmica 6. kola')->assertSee('18. kolo');
+        }
+        $this->travelTo(Carbon::parse('2027-01-08 19:00 UTC'));
+        DB::table('fixtures')->where('id', $rescheduled)->update(['status_short' => 'FT']);
+        DB::table('fixture_scores')->insert(['fixture_id' => $rescheduled, 'home_fulltime' => 0, 'away_fulltime' => 0]);
+        $this->get('/liga/snl/raspored')->assertOk()->assertDontSee('Zaostala utakmica 6. kola')->assertSee('18. kolo')
+            ->assertSee('klub-1-vs-klub-2-08-01-2027');
+        $this->artisan('sync:standings --league=373')->assertFailed();
+        $this->artisan('sync:standings --league=373')->assertSuccessful();
+        $this->assertDatabaseHas('standings', ['league_id' => 6, 'season' => 2026, 'team_id' => 1, 'played' => 2, 'points' => 4]);
+        $this->get('/liga/snl')->assertOk()->assertSee('Poredak klubova Prve lige Slovenije za sezonu 2026/27');
+        $saved = $this->snapshot();
+        $this->travel(1)->hour();
+        $this->artisan('sync:standings --league=373')->assertSuccessful();
+        $this->assertEquals($saved, $this->snapshot());
     }
 
     public function test_la_liga_requires_twenty_current_clubs_and_keeps_the_public_archive(): void

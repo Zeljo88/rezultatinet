@@ -220,8 +220,8 @@
         @if(isset($seasonStandings))
             <h2 id="utakmice" tabindex="-1" class="text-lg font-bold text-white mb-3">Utakmice</h2>
         @endif
-        @if(!empty($bihRound))
-            @include('livewire.partials.bih-league-round', ['season' => $seasonLabel])
+        @if(!empty($leagueRound))
+            @include('livewire.partials.league-round', ['season' => $seasonLabel])
         @endif
         <div class="flex gap-2 mb-4">
             <button wire:click="setTab('yesterday')" class="px-3 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer {{ $tab === 'yesterday' ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 hover:text-white border border-[#2a2a2a]' }}">Jucer</button>
@@ -400,7 +400,7 @@
         @endif
 
         {{-- D) Upcoming fixtures --}}
-        @if(!empty($seoUpcoming) || !empty($regionalLeague))
+        @if(!empty($seoUpcoming) || (!empty($regionalLeague) && empty($leagueRound['hasPending'])))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
             <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
                 Naredne utakmice — {{ $regionalLeague['title'] ?? $league->name }}

@@ -46,6 +46,7 @@ final class LeagueRoute
             'sourceLabel' => 'Službeni podaci Fudbalskog saveza Crne Gore',
         ],
         'snl' => [
+            'showGoals' => true, 'tableSource' => 'https://www.nzs.si/klubi/moski/prva-liga-telemach/statistika?statistics=clubs',
             'apiId' => 373, 'country' => 'Slovenia', 'title' => 'Prva liga Slovenije (1. SNL)', 'subtitle' => 'Slovenija · Nogomet',
             'genitive' => 'Prve lige Slovenije', 'source' => 'https://www.nzs.si/klubi/moski/prva-liga-telemach/tekme',
             'sourceLabel' => 'Službeni podaci Nogometnog saveza Slovenije',

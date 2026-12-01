@@ -16,7 +16,7 @@ class SyncStandings extends Command
 
     protected $description = 'Sync standings for leagues from API-Football';
 
-    protected array $leagueIds = [210, 286, 315, 316, 39, 140, 135, 78, 61, 2, 3, 848, 287, 211];
+    protected array $leagueIds = [210, 286, 315, 373, 316, 39, 140, 135, 78, 61, 2, 3, 848, 287, 211];
 
     // Seasons to try in order
     protected array $seasons = [2025, 2024, 2026];

@@ -10,6 +10,16 @@ final class LeagueRound
 {
     private const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'];
 
+    private const PAGE_ZONES = [
+        'premijer-liga-bih' => 'Europe/Sarajevo',
+        'snl' => 'Europe/Ljubljana',
+    ];
+
+    public static function forPage(string $slug, League $league, ?int $season): ?array
+    {
+        return isset(self::PAGE_ZONES[$slug]) ? self::forSeason($league, $season, zone: self::PAGE_ZONES[$slug]) : null;
+    }
+
     public static function homepage(): array
     {
         $leagues = League::whereIn('api_league_id', [210, 315])->get()->keyBy('api_league_id');
@@ -26,7 +36,7 @@ final class LeagueRound
         return $sections;
     }
 
-    public static function forSeason(League $league, ?int $season, bool $homepage = false): ?array
+    public static function forSeason(League $league, ?int $season, bool $homepage = false, ?string $zone = null): ?array
     {
         if ($season === null) {
             return null;
@@ -57,17 +67,22 @@ final class LeagueRound
         $matches = $fixtures->filter(fn (Fixture $fixture) => $showRound && self::number($fixture) === $round)
             ->loadMissing(['homeTeam', 'awayTeam', 'score']);
         $lastKickoff = $matches->last()?->kick_off;
-        $rearranged = $fixtures->filter(fn (Fixture $fixture) => $homepage && self::number($fixture) < $round
-            && $fixture->status_short === 'NS' && $fixture->kick_off->gt($now)
+        $includeEarlier = $homepage || $zone === 'Europe/Ljubljana';
+        $rearranged = $fixtures->filter(fn (Fixture $fixture) => $includeEarlier && self::number($fixture) < $round
+            && (in_array($fixture->status_short, self::LIVE, true)
+                || ($fixture->status_short === 'NS' && ! FootballFixtureStatus::isOverdue('NS', $fixture->kick_off, $now)))
             && (! $lastKickoff || $fixture->kick_off->lte($lastKickoff)))->loadMissing(['homeTeam', 'awayTeam', 'score']);
         $paths = MatchRoute::pathsFor($matches->concat($rearranged));
         $hnl = (int) $league->api_league_id === 210;
         $row = fn (Fixture $fixture) => self::row($fixture,
             $hnl && $fixture->status_short === 'NS' ? route('match.detail', $fixture->id, false) : $paths[$fixture->id],
-            $now, $hnl ? MatchTime::ZONE : 'Europe/Sarajevo');
+            $now, $zone ?? ($hnl ? MatchTime::ZONE : 'Europe/Sarajevo'));
 
         return [
+            'localLabel' => $zone === 'Europe/Ljubljana' ? 'Lokalno vrijeme u Sloveniji' : 'Lokalno vrijeme u Bosni i Hercegovini',
             'number' => $round,
+            'ids' => $matches->concat($rearranged)->pluck('id')->all(),
+            'hasPending' => $rearranged->isNotEmpty() || $matches->contains(fn ($f) => $f->status_short === 'NS' && $f->kick_off->gt($now)),
             'matches' => $matches->map($row)->values()->all(),
             'rearranged' => $rearranged->map($row)->values()->all(),
         ];
