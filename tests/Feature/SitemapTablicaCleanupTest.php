@@ -110,6 +110,16 @@ class SitemapTablicaCleanupTest extends TestCase
         $this->get('/tablica/nepoznata-liga')->assertNotFound();
     }
 
+    public function test_legacy_country_paths_resolve_to_mls_or_a_retired_url(): void
+    {
+        foreach (['/soccer/usa/', '/soccer/usa?load-scores&tz='] as $path) {
+            $this->get($path)->assertStatus(301)->assertRedirect('https://rezultati.net/liga/major-league-soccer');
+        }
+        foreach (['/soccer/nepal', '/soccer/nepal/?load-scores&tz='] as $path) {
+            $this->get($path)->assertStatus(410)->assertHeaderMissing('Location');
+        }
+    }
+
     public function test_league_sitemap_is_valid_unique_provider_free_and_has_no_tablica_urls(): void
     {
         $response = $this->get('/sitemap-leagues.xml')->assertOk();
@@ -122,7 +132,7 @@ class SitemapTablicaCleanupTest extends TestCase
         }
 
         $corePaths = ['', '/nogomet', '/kosarka', '/tenis', '/utakmice-danas', '/blog', '/strijelci', '/igraci/balkan'];
-        $this->assertCount(count($corePaths) + 3 * count(SitemapLeaguePolicy::SLUGS), $locations);
+        $this->assertCount(count($corePaths) + 2 * count(SitemapLeaguePolicy::SLUGS), $locations);
         $this->assertCount(count(array_unique($locations)), $locations);
         $this->assertSame([], array_values(array_filter(
             $locations,
@@ -136,7 +146,7 @@ class SitemapTablicaCleanupTest extends TestCase
         foreach (SitemapLeaguePolicy::SLUGS as $slug) {
             $this->assertContains("https://rezultati.net/liga/{$slug}", $locations);
             $this->assertContains("https://rezultati.net/liga/{$slug}/raspored", $locations);
-            $this->assertContains("https://rezultati.net/liga/{$slug}/strijelci", $locations);
+            $this->assertNotContains("https://rezultati.net/liga/{$slug}/strijelci", $locations);
         }
 
         foreach ($locations as $location) {
@@ -207,6 +217,7 @@ class SitemapTablicaCleanupTest extends TestCase
             Schema::create('player_stats', function (Blueprint $table): void {
                 $table->id();
                 $table->unsignedBigInteger('league_id');
+                $table->string('season')->nullable();
                 $table->unsignedInteger('goals')->default(0);
             });
             $this->createdTables[] = 'player_stats';

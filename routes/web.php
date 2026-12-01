@@ -3,6 +3,7 @@ use Illuminate\Support\Facades\Route;
 use App\Support\FootballFixtureStatus;
 use App\Support\MatchRoute;
 use App\Support\SitemapLeaguePolicy;
+use App\Support\LeagueScorerData;
 use App\Livewire\MatchDetail;
 use App\Livewire\LeaguePage;
 use App\Livewire\TopScorers;
@@ -24,7 +25,7 @@ Route::get('/utakmice-danas', [SeoHubController::class, 'today'])->name('hub.tod
 
 // SEO redirects: external URLs that Google has indexed
 Route::get('/soccer/usa', fn() => redirect('/liga/major-league-soccer', 301));
-Route::get('/soccer/usa/', fn() => redirect('/liga/major-league-soccer', 301));
+Route::get('/soccer/nepal', fn() => abort(410));
 Route::get('/soccer/{any}', fn() => redirect('/', 301))->where('any', '.*');
 Route::get('/kosarka', [SeoHubController::class, 'sport'])->defaults('sport', 'basketball')->name('hub.basketball');
 Route::get('/tenis', [SeoHubController::class, 'sport'])->defaults('sport', 'tennis')->name('hub.tennis');
@@ -129,11 +130,14 @@ Route::get('/sitemap-leagues.xml', function () {
 
     // Canonical league landing pages and supported sub-pages.
     $leagues = SitemapLeaguePolicy::SLUGS;
+    $scorerSlugs = LeagueScorerData::sitemapSlugs();
 
     foreach ($leagues as $slug) {
         $urls->push(['loc' => url("/liga/{$slug}"), 'changefreq' => 'hourly', 'priority' => '0.8']);
         $urls->push(['loc' => url("/liga/{$slug}/raspored"), 'changefreq' => 'daily', 'priority' => '0.7']);
-        $urls->push(['loc' => url("/liga/{$slug}/strijelci"), 'changefreq' => 'weekly', 'priority' => '0.7']);
+        if (in_array($slug, $scorerSlugs, true)) {
+            $urls->push(['loc' => url("/liga/{$slug}/strijelci"), 'changefreq' => 'weekly', 'priority' => '0.7']);
+        }
     }
 
     $urls = $urls->toArray();

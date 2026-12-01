@@ -87,6 +87,25 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_verified_hnl_scorers_and_sitemap_use_the_same_season_data(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 10:00 UTC'));
+        $this->fixture(2026, '2026-11-29 17:00:00', 'FT');
+        $page = $this->get('/liga/hnl/strijelci')->assertOk()->assertSee('29.11.2026.')
+            ->assertSee('Dion Drena Beljo')->assertSee('Luka Mamić')->assertDontSee('Još nemamo potvrđene');
+        $rows = $this->xpath($page->getContent())->query('//main//tbody/tr');
+        $this->assertCount(91, $rows);
+        $this->assertSame('13', trim($rows->item(0)->lastElementChild->textContent));
+        $this->assertSame('5', trim($rows->item(5)->firstElementChild->textContent));
+        DB::table('leagues')->insert(['id' => 806, 'api_league_id' => 39, 'name' => 'Premier League', 'current_season' => 2026]);
+        DB::table('player_stats')->insert(['league_id' => 806, 'season' => '2025', 'goals' => 3]);
+        $this->get('/sitemap-leagues.xml')->assertOk()->assertSee('/liga/hnl/strijelci')
+            ->assertDontSee('/liga/premier-league/strijelci');
+        DB::table('player_stats')->insert(['league_id' => 806, 'season' => '2026', 'goals' => 1]);
+        $this->get('/sitemap-leagues.xml')->assertOk()->assertSee('/liga/premier-league/strijelci');
+        Http::assertNothingSent();
+    }
+
     public function test_club_summary_uses_confirmed_current_hnl_fixtures_and_keeps_all_competitions(): void
     {
         $this->standing(2026, 2, [2, 14, 10, 1, 3, 26, 14, 12, 31]);
