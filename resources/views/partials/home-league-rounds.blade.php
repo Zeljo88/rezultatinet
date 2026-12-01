@@ -4,7 +4,7 @@
         @foreach($sections as $section)
             @php($round = $section['round'])
             <section class="min-w-0 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
-                <h3 class="font-bold text-white">{{ $section['name'] }}@if(!empty($round['matches'])) · {{ $round['number'] }}. kolo@endif</h3>
+                <h3 class="font-bold text-white">{{ $section['name'] }}{{ !empty($round['matches']) ? ' · '.$round['number'].'. kolo' : '' }}</h3>
                 @if(empty($round['matches']) && empty($round['rearranged']))
                     <p class="my-3 text-sm text-gray-400">Još nema potvrđenih utakmica za sljedeće kolo.</p>
                 @else
@@ -14,8 +14,13 @@
                             <li>
                                 <a href="{{ $match['match_url'] }}" class="block py-2 text-sm hover:text-[#CCFF00]">
                                     <span class="block text-xs text-gray-400">
-                                        @if($match['round'] !== $round['number'])Zaostala utakmica {{ $match['round'] }}. kola · @endif
-                                        @if($match['show_kickoff'])<time datetime="{{ $match['kick_off']->toAtomString() }}">{{ $match['kick_off']->format('d.m. H:i') }}</time> · @endif{{ $match['status'] }}
+                                        @if($match['round'] !== $round['number'])
+                                            Zaostala utakmica {{ $match['round'] }}. kola ·
+                                        @endif
+                                        @if($match['show_kickoff'])
+                                            <time datetime="{{ $match['kick_off']->toAtomString() }}">{{ $match['kick_off']->format('d.m. H:i') }}</time> ·
+                                        @endif
+                                        {{ $match['status'] }}
                                     </span>
                                     {{ $match['home'] }} – {{ $match['away'] }} @if($match['score'])<strong>{{ $match['score'] }}</strong>@endif
                                 </a>
