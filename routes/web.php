@@ -131,6 +131,9 @@ Route::get('/sitemap-leagues.xml', function () {
     // Canonical league landing pages and supported sub-pages.
     $leagues = SitemapLeaguePolicy::SLUGS;
     $scorerSlugs = LeagueScorerData::sitemapSlugs();
+    foreach (SitemapLeaguePolicy::finalArchiveUrls() as $archiveUrl) {
+        $urls->push(['loc' => $archiveUrl, 'changefreq' => 'yearly', 'priority' => '0.6']);
+    }
 
     foreach ($leagues as $slug) {
         $urls->push(['loc' => url("/liga/{$slug}"), 'changefreq' => 'hourly', 'priority' => '0.8']);
