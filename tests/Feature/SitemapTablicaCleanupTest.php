@@ -148,7 +148,8 @@ class SitemapTablicaCleanupTest extends TestCase
             }
             foreach (['nepal', 'summer-olympics-2012', 'summer-olympics-2012-women',
                 'summer-olympics-2012/concacaf-qualification-group-b'] as $path) {
-                $this->get("$root/soccer/$path/")->assertStatus(410)->assertHeaderMissing('Location');
+                $this->get("$root/soccer/$path/")->assertStatus(410)->assertHeaderMissing('Location')
+                    ->assertSee('Ova nogometna stranica trajno je uklonjena.')->assertSee('noindex, follow');
             }
             foreach (['africa-cup-of-nations-u17', 'germany', 'austria/bundesliga',
                 'europa-league/group-j', 'england/premier-league-2020-2021'] as $path) {
