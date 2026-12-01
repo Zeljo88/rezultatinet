@@ -6,13 +6,27 @@ use App\Models\Fixture;
 use App\Models\League;
 use Carbon\CarbonInterface;
 
-final class BihLeagueRound
+final class LeagueRound
 {
-    public const ZONE = 'Europe/Sarajevo';
-
     private const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'];
 
-    public static function forSeason(League $league, ?int $season): ?array
+    public static function homepage(): array
+    {
+        $leagues = League::whereIn('api_league_id', [210, 315])->get()->keyBy('api_league_id');
+        $sections = [];
+        foreach ([210 => ['hnl', 'SuperSport HNL', 'Zagreb'], 315 => ['premijer-liga-bih', 'Premijer liga BiH', 'Sarajevo']] as $id => [$slug, $name, $city]) {
+            $league = $leagues->get($id);
+            $season = $league ? LeagueSeason::recentStart($league) : null;
+            $sections[] = [
+                'slug' => $slug, 'name' => $name, 'city' => $city,
+                'round' => $season === null ? null : self::forSeason($league, $season, true),
+            ];
+        }
+
+        return $sections;
+    }
+
+    public static function forSeason(League $league, ?int $season, bool $homepage = false): ?array
     {
         if ($season === null) {
             return null;
@@ -39,13 +53,23 @@ final class BihLeagueRound
             return null;
         }
 
-        $matches = $fixtures->filter(fn (Fixture $fixture) => self::number($fixture) === $round)
+        $showRound = ! $homepage || $ongoing || $next !== null;
+        $matches = $fixtures->filter(fn (Fixture $fixture) => $showRound && self::number($fixture) === $round)
             ->loadMissing(['homeTeam', 'awayTeam', 'score']);
-        $paths = MatchRoute::pathsFor($matches);
+        $lastKickoff = $matches->last()?->kick_off;
+        $rearranged = $fixtures->filter(fn (Fixture $fixture) => $homepage && self::number($fixture) < $round
+            && $fixture->status_short === 'NS' && $fixture->kick_off->gt($now)
+            && (! $lastKickoff || $fixture->kick_off->lte($lastKickoff)))->loadMissing(['homeTeam', 'awayTeam', 'score']);
+        $paths = MatchRoute::pathsFor($matches->concat($rearranged));
+        $hnl = (int) $league->api_league_id === 210;
+        $row = fn (Fixture $fixture) => self::row($fixture,
+            $hnl && $fixture->status_short === 'NS' ? route('match.detail', $fixture->id, false) : $paths[$fixture->id],
+            $now, $hnl ? MatchTime::ZONE : 'Europe/Sarajevo');
 
         return [
             'number' => $round,
-            'matches' => $matches->map(fn (Fixture $fixture) => self::row($fixture, $paths[$fixture->id], $now))->values()->all(),
+            'matches' => $matches->map($row)->values()->all(),
+            'rearranged' => $rearranged->map($row)->values()->all(),
         ];
     }
 
@@ -54,7 +78,7 @@ final class BihLeagueRound
         return preg_match('/\ARegular Season - ([1-9]\d*)\z/', $fixture->round ?? '', $match) ? (int) $match[1] : 0;
     }
 
-    private static function row(Fixture $fixture, string $path, CarbonInterface $now): array
+    private static function row(Fixture $fixture, string $path, CarbonInterface $now, string $zone): array
     {
         $status = $fixture->status_short;
         $live = in_array($status, self::LIVE, true);
@@ -67,7 +91,8 @@ final class BihLeagueRound
         return [
             'id' => $fixture->id,
             'match_url' => $path,
-            'kick_off' => MatchTime::local($fixture->kick_off)->setTimezone(self::ZONE),
+            'kick_off' => MatchTime::local($fixture->kick_off)->setTimezone($zone),
+            'round' => self::number($fixture),
             'show_kickoff' => $finished || $live || $status === 'NS',
             'home' => $fixture->homeTeam?->name,
             'away' => $fixture->awayTeam?->name,

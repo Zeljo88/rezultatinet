@@ -9,7 +9,7 @@ use App\Services\LeagueStandingsSync;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use App\Support\BihLeagueRound;
+use App\Support\LeagueRound;
 use App\Support\HnlStandingsSplits;
 use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
@@ -732,7 +732,7 @@ class LeaguePage extends Component
         $tableDisplay = $this->tableDisplay();
         $leagueName = $regional['title'] ?? $this->league->name;
         $season = $this->seasonLabel();
-        $bihRound = $this->slug === 'premijer-liga-bih' ? BihLeagueRound::forSeason($this->league, $this->fixtureSeasonStart()) : null;
+        $bihRound = $this->slug === 'premijer-liga-bih' ? LeagueRound::forSeason($this->league, $this->fixtureSeasonStart()) : null;
         $excluded = array_column($bihRound['matches'] ?? [], 'id');
         $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive;
         $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);

@@ -151,6 +151,24 @@ class BihLeaguePageTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_homepage_separates_rearrangements_and_retires_a_completed_round(): void
+    {
+        $this->fixture(15, '2026-11-26 17:00:00', 1, 2, 'FT');
+        $this->fixture(2, '2026-11-28 17:00:00', 2, 1);
+        $this->fixture(16, '2026-11-29 17:00:00', 1, 2);
+        $this->fixture(17, '2026-12-05 13:00:00', 2, 1);
+        $view = fn () => view('partials.home-league-rounds', ['sections' => \App\Support\LeagueRound::homepage()])->render();
+        $html = $view();
+        $this->assertStringContainsString('Zaostala utakmica 2. kola', $html);
+        $this->assertStringContainsString('Premijer liga BiH · 16. kolo', $html);
+        $this->assertStringContainsString('29.11. 18:00', $html);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-30 12:00 UTC'));
+        DB::table('fixtures')->whereIn('round', ['Regular Season - 2', 'Regular Season - 16'])->update(['status_short' => 'FT']);
+        $this->assertStringContainsString('Premijer liga BiH · 17. kolo', $view());
+        DB::table('fixtures')->where('round', 'Regular Season - 17')->update(['status_short' => 'TBD']);
+        $this->assertSame(2, substr_count($view(), 'Još nema potvrđenih utakmica'));
+    }
+
     private function fixture(int $round, string $kickoff, int $home, int $away, string $status = 'NS', int $season = 2026): int
     {
         return DB::table('fixtures')->insertGetId(['league_id' => 1, 'season' => $season, 'round' => 'Regular Season - '.$round,
