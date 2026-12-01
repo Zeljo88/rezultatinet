@@ -10,6 +10,7 @@ use App\Livewire\TopScorers;
 use App\Livewire\TeamPage;
 use App\Livewire\Search;
 use App\Livewire\Blog;
+use App\Http\Controllers\LegacySoccerController;
 use App\Http\Controllers\OgImageController;
 use App\Http\Controllers\SeoHubController;
 use App\Livewire\BlogPost;
@@ -23,10 +24,7 @@ Route::get('/', fn() => view('home', ['sport' => 'football', 'initialTab' => 'li
 Route::get('/nogomet', [SeoHubController::class, 'sport'])->defaults('sport', 'football')->name('hub.football');
 Route::get('/utakmice-danas', [SeoHubController::class, 'today'])->name('hub.today');
 
-// SEO redirects: external URLs that Google has indexed
-Route::get('/soccer/usa', fn() => redirect('/liga/major-league-soccer', 301));
-Route::get('/soccer/nepal', fn() => abort(410));
-Route::get('/soccer/{any}', fn() => redirect('/', 301))->where('any', '.*');
+Route::get('/soccer/{path}', LegacySoccerController::class)->where('path', '.+');
 Route::get('/kosarka', [SeoHubController::class, 'sport'])->defaults('sport', 'basketball')->name('hub.basketball');
 Route::get('/tenis', [SeoHubController::class, 'sport'])->defaults('sport', 'tennis')->name('hub.tennis');
 Route::get('/jucer', fn() => view('home', ['sport' => 'football', 'initialTab' => 'yesterday']));

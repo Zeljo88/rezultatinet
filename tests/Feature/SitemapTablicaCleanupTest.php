@@ -125,6 +125,39 @@ class SitemapTablicaCleanupTest extends TestCase
         }
     }
 
+    public function test_observed_soccer_paths_resolve_directly_to_their_equivalent_or_terminal_status(): void
+    {
+        config()->set('seo.enforce_canonical_host', true);
+        $destinations = [
+            'usa' => '/liga/major-league-soccer',
+            'usa/major-league-soccer' => '/liga/major-league-soccer',
+            'europa-league' => '/liga/europa-liga',
+            'champions-league' => '/liga/champions-liga',
+            'england/premier-league' => '/liga/premier-league',
+            'serbia/super-liga' => '/liga/superliga-srbija',
+            'france/ligue-1' => '/liga/ligue-1',
+            'kosovo/superliga' => '/liga/superliga-kosova',
+            'live' => '/nogomet',
+        ];
+        foreach (['https://rezultati.net', 'https://www.rezultati.net'] as $root) {
+            foreach ($destinations as $path => $target) {
+                foreach (['', '/?load-scores&tz='] as $suffix) {
+                    $this->get("$root/soccer/$path$suffix")->assertStatus(301)
+                        ->assertHeader('Location', 'https://rezultati.net'.$target);
+                }
+            }
+            foreach (['nepal', 'summer-olympics-2012', 'summer-olympics-2012-women',
+                'summer-olympics-2012/concacaf-qualification-group-b'] as $path) {
+                $this->get("$root/soccer/$path/")->assertStatus(410)->assertHeaderMissing('Location');
+            }
+            foreach (['africa-cup-of-nations-u17', 'germany', 'austria/bundesliga',
+                'europa-league/group-j', 'england/premier-league-2020-2021'] as $path) {
+                $this->get("$root/soccer/$path/")->assertNotFound()->assertHeaderMissing('Location');
+            }
+        }
+        $this->get('https://www.rezultati.net/nogomet')->assertRedirect('https://rezultati.net/nogomet');
+    }
+
     public function test_league_sitemap_is_valid_unique_provider_free_and_has_no_tablica_urls(): void
     {
         $response = $this->get('/sitemap-leagues.xml')->assertOk();
