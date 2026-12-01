@@ -91,6 +91,9 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
     {
         $this->travelTo(Carbon::parse('2026-12-01 10:00 UTC'));
         $this->fixture(2026, '2026-11-29 17:00:00', 'FT');
+        foreach (['/liga/hnl', '/liga/hnl/raspored'] as $path) {
+            $this->get($path)->assertOk()->assertSee('/liga/hnl/strijelci');
+        }
         $page = $this->get('/liga/hnl/strijelci')->assertOk()->assertSee('29.11.2026.')
             ->assertSee('Dion Drena Beljo')->assertSee('Luka Mamić')->assertDontSee('Još nemamo potvrđene');
         $rows = $this->xpath($page->getContent())->query('//main//tbody/tr');

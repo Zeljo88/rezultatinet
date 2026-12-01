@@ -7,31 +7,11 @@ use App\Models\PlayerStat;
 
 final class LeagueScorerData
 {
-    private const LEAGUES = [
-        'hnl'                 => 210,
-        'superliga-srbija'    => 286,
-        'premijer-liga-bih'   => 315,
-        'champions-liga'      => 2,
-        'europa-liga'         => 3,
-        'konferencijska-liga' => 848,
-        'premier-league'      => 39,
-        'la-liga'             => 140,
-        'serie-a'             => 135,
-        'bundesliga'          => 78,
-        'ligue-1'             => 61,
-        'prva-liga-srbija'    => 287,
-        'first-nl-hrvatska'   => 211,
-        'hnl-2'               => 946,
-        'prva-liga-fbih'      => 316,
-        'prva-liga-rs'        => 317,
-        'kup-hrvatska'        => 212,
-        'kup-bosna'           => 314,
-        'kup-srbija'          => 732,
-    ];
-
     public static function league(string $slug): League
     {
-        return LeagueRoute::resolve($slug, self::LEAGUES[$slug] ?? null);
+        abort_unless(LeagueRoute::hasSchedule($slug), 404);
+
+        return LeagueRoute::resolve($slug, LeagueRoute::id($slug));
     }
 
     public static function season(string $slug, League $league): ?int
@@ -53,10 +33,24 @@ final class LeagueScorerData
         return $table;
     }
 
+    public static function available(string $slug, League $league, ?\Illuminate\Support\Collection $stored = null): bool
+    {
+        $season = self::season($slug, $league);
+        if ($slug === 'hnl') {
+            return self::verifiedHnl($season) !== null;
+        }
+        if ($season === null) {
+            return false;
+        }
+
+        return $stored !== null ? $stored->has($league->id.'/'.$season)
+            : PlayerStat::where('league_id', $league->id)->where('season', (string) $season)->where('goals', '>', 0)->exists();
+    }
+
     public static function sitemapSlugs(): array
     {
         $leagues = League::whereIn('api_league_id', array_map(
-            static fn (string $slug) => LeagueRoute::regional($slug)['apiId'] ?? self::LEAGUES[$slug],
+            LeagueRoute::id(...),
             SitemapLeaguePolicy::SLUGS,
         ))->get()->keyBy('api_league_id');
         $stored = PlayerStat::whereIn('league_id', $leagues->pluck('id'))->where('goals', '>', 0)
@@ -65,12 +59,11 @@ final class LeagueScorerData
         $included = [];
         foreach (SitemapLeaguePolicy::SLUGS as $slug) {
             $region = LeagueRoute::regional($slug);
-            $league = $leagues->get($region['apiId'] ?? self::LEAGUES[$slug]);
+            $league = $leagues->get(LeagueRoute::id($slug));
             if (! $league || ($region && $league->country !== $region['country'])) {
                 continue;
             }
-            $season = self::season($slug, $league);
-            if ($slug === 'hnl' ? self::verifiedHnl($season) !== null : $season !== null && $stored->has($league->id.'/'.$season)) {
+            if (self::available($slug, $league, $stored)) {
                 $included[] = $slug;
             }
         }

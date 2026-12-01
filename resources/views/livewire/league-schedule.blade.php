@@ -44,15 +44,19 @@
             <a href="/liga/{{ $slug }}" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
                 ⚽ Rezultati
             </a>
-            <a href="/liga/{{ $slug }}/tablica" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
+            @if(\App\Support\LeagueRoute::hasHub($slug))
+            <a href="/liga/{{ $slug }}" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
                 📊 Tablica
             </a>
+            @endif
             <span class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#CCFF00] text-black">
                 📅 Raspored
             </span>
+            @if(\App\Support\LeagueScorerData::available($slug, $league))
             <a href="/liga/{{ $slug }}/strijelci" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
                 🥅 Strijelci
             </a>
+            @endif
         </div>
     </div>
 

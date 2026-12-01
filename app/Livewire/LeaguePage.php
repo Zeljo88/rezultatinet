@@ -114,29 +114,6 @@ class LeaguePage extends Component
         return preg_match('/^(\d{4})\/\d{2}$/', $this->seasonLabel(), $match) ? (int) $match[1] : null;
     }
 
-    protected array $slugMap = [
-        'hnl'               => 210,
-        'superliga-srbija'  => 286,
-        'premijer-liga-bih' => 315,
-        'champions-liga'    => 2,
-        'europa-liga'       => 3,
-        'konferencijska-liga'=> 848,
-        'premier-league'    => 39,
-        'la-liga'           => 140,
-        'serie-a'           => 135,
-        'bundesliga'        => 78,
-        'ligue-1'           => 61,
-        'prva-liga-srbija'  => 287,
-        'first-nl-hrvatska' => 211,
-        'hnl-2'             => 946,
-        'prva-liga-fbih'    => 316,
-        'prva-liga-rs'      => 317,
-        'kup-hrvatska'      => 212,
-        'kup-bosna'         => 314,
-        'kup-srbija'          => 732,
-        'major-league-soccer' => 253,
-    ];
-
     /** SEO-rich H1 labels (without season, appended dynamically) */
     protected array $seoH1Labels = [
         'hnl'                => 'HNL Rezultati Uživo — Hrvatska Nogometna Liga',
@@ -191,7 +168,8 @@ class LeaguePage extends Component
     public function mount(string $slug): void
     {
         $this->slug = $slug;
-        $this->league = LeagueRoute::resolve($slug, $this->slugMap[$slug] ?? null);
+        abort_unless(LeagueRoute::hasHub($slug), 404);
+        $this->league = LeagueRoute::resolve($slug, LeagueRoute::id($slug));
         if ($this->isHnl()) {
             $this->hnlArchive = request()->query('sezona') === (string) self::HNL_ARCHIVE_SEASON;
             $this->hnlVenue = match (request()->query('poredak')) {

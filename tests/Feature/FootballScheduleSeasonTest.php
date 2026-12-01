@@ -21,6 +21,7 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
         DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
+        DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER)');
         DB::table('leagues')->insert([
             ['id' => 1, 'api_league_id' => 39, 'name' => 'Premier League', 'current_season' => 2025],
             ['id' => 2, 'api_league_id' => 316, 'name' => 'Prva Liga FBiH', 'current_season' => 2025],
