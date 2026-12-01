@@ -171,7 +171,7 @@ class MatchDetail extends Component
     /**
      * Build SportsEvent JSON-LD schema block for this fixture.
      */
-    protected function buildSchemaBlocks(): array
+    protected function buildSchemaBlocks(?string $hubSlug = null): array
     {
         $homeTeam = $this->fixture->homeTeam?->name ?? '';
         $awayTeam = $this->fixture->awayTeam?->name ?? '';
@@ -228,11 +228,11 @@ class MatchDetail extends Component
         $breadcrumb = [
             '@context' => 'https://schema.org',
             '@type'    => 'BreadcrumbList',
-            'itemListElement' => [
-                ['@type' => 'ListItem', 'position' => 1, 'name' => 'Rezultati', 'item' => 'https://rezultati.net'],
-                ['@type' => 'ListItem', 'position' => 2, 'name' => $liga, 'item' => "https://rezultati.net/liga/{$this->fixture->league?->slug}"],
-                ['@type' => 'ListItem', 'position' => 3, 'name' => "{$homeTeam} vs {$awayTeam}", 'item' => $this->getCanonicalUrl()],
-            ],
+            'itemListElement' => array_values(array_filter([
+                ['@type' => 'ListItem', 'position' => 1, 'name' => 'Rezultati', 'item' => url('/')],
+                $hubSlug ? ['@type' => 'ListItem', 'position' => 2, 'name' => $liga, 'item' => route('league.page', $hubSlug)] : null,
+                ['@type' => 'ListItem', 'position' => $hubSlug ? 3 : 2, 'name' => "{$homeTeam} vs {$awayTeam}", 'item' => $this->getCanonicalUrl()],
+            ])),
         ];
 
         return [
@@ -253,7 +253,11 @@ class MatchDetail extends Component
             default => null,
         };
 
+        $slug = \App\Support\LeagueRoute::slugFor($this->fixture->league);
+        $hubSlug = $slug && \App\Support\LeagueRoute::hasHub($slug) ? $slug : null;
         return view('livewire.match-detail', [
+            'hubSlug' => $hubSlug,
+            'scheduleSlug' => $slug && \App\Support\LeagueRoute::hasSchedule($slug) ? $slug : null,
             'canonicalUrl' => $canonicalUrl,
             'matchNotice' => $matchNotice,
             'overdue' => $overdue,
@@ -262,7 +266,7 @@ class MatchDetail extends Component
                 'metaTitle'       => $this->buildMetaTitle(),
                 'metaDescription' => $this->buildMetaDescription($matchNotice),
                 'ogImage'         => null,
-                'schemaBlocks'    => $this->buildSchemaBlocks(),
+                'schemaBlocks'    => $this->buildSchemaBlocks($hubSlug),
                 'canonicalUrl'    => $canonicalUrl,
             ]);
     }

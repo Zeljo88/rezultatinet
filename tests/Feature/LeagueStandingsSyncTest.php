@@ -30,7 +30,7 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, api_team_id INTEGER UNIQUE, name TEXT, slug TEXT)');
         DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, home_team_id INTEGER, away_team_id INTEGER, kick_off TEXT, status_short TEXT, round TEXT)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER)');
-        DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, goals INTEGER)');
+        DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER)');
         Schema::create('standings', function (Blueprint $t) {
             $t->id();
             foreach (['league_id', 'season', 'team_id', 'rank', 'points', 'goal_diff'] as $field) {

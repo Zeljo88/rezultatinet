@@ -1,7 +1,15 @@
 {{-- Match header --}}
 <div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 mb-4">
     <div class="text-center text-xs text-gray-500 mb-4">
-        {{ $fixture->league->name }} &bull; {{ $fixture->round }}
+        @if(!empty($hubSlug))
+            <a href="{{ route('league.page', $hubSlug) }}" class="text-[#CCFF00] hover:underline">{{ $fixture->league->name }}</a>
+        @else
+            {{ $fixture->league?->name }}
+        @endif
+        &bull; {{ $fixture->round }}
+        @if(!empty($scheduleSlug))
+            · <a href="{{ route('league.schedule', $scheduleSlug) }}" class="text-[#CCFF00] hover:underline">Raspored lige</a>
+        @endif
     </div>
     @php
         $homeTeamUrl = filled($fixture->homeTeam->slug)

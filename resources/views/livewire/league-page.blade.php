@@ -54,6 +54,9 @@
         @endphp
         <p class="text-gray-400 text-sm mb-3">{{ $knownSeason ? 'Sezona prema evidentiranim utakmicama: '.$seasonLabel.'. Odabir prema terminima u posljednjih 45 dana, ne potvrda službene aktuelne sezone. Druge sezone nisu uključene.' : 'Aktuelna sezona nije potvrđena: nema evidentiranih termina u posljednjih 45 dana do sada. Samo budući ili stariji zapisi nisu potvrda aktuelne sezone; arhivske tablice nisu prikazane kao aktuelne.' }}</p>
         <a href="#{{ $tableAnchor }}" class="inline-flex text-[#CCFF00] text-sm font-semibold mb-4 hover:underline">Tablica HNL — {{ $tableSeason }}</a>
+        @if(\App\Support\LeagueScorerData::available($slug, $league))
+            <a href="{{ route('league.scorers', $slug) }}" class="ml-4 inline-flex text-sm font-semibold text-[#CCFF00] hover:underline">Strijelci HNL-a</a>
+        @endif
         <div class="flex flex-wrap gap-2 mb-4" aria-label="Period utakmica">
             @foreach(['yesterday' => 'Jučer', 'today' => 'Danas', 'tomorrow' => 'Sutra', 'recent' => 'Zadnjih 7 dana'] as $key => $label)
                 <button wire:click="setTab('{{ $key }}')" aria-pressed="{{ $tab === $key ? 'true' : 'false' }}" class="px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer {{ $tab === $key ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 border border-[#2a2a2a]' }}">{{ $label }}</button>
@@ -194,6 +197,8 @@
                 @endif
             @elseif(!empty($regionalLeague))
                 <a href="{{ route('league.schedule', ['slug' => $slug]) }}" class="hover:underline">Raspored</a>
+            @endif
+            @if(\App\Support\LeagueScorerData::available($slug, $league))
                 <a href="{{ route('league.scorers', ['slug' => $slug]) }}" class="hover:underline">Strijelci</a>
             @endif
         </nav>
@@ -356,11 +361,6 @@
         @if(!isset($seasonStandings))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl px-5 py-4">
             <p class="text-gray-300 text-sm leading-relaxed">{{ $seoDescription }}</p>
-            <div class="mt-3">
-                <a href="/liga/{{ $slug }}/tablica" class="inline-flex items-center gap-1 text-[#CCFF00] hover:underline text-sm font-semibold">
-                    📊 Pogledaj punu tablicu →
-                </a>
-            </div>
         </section>
         @endif
 

@@ -25,32 +25,11 @@ class LeagueSchedule extends Component
     public array $upcomingFixtures = [];
     public array $recentFixtures   = [];
 
-    protected array $slugMap = [
-        'hnl'                 => 210,
-        'superliga-srbija'    => 286,
-        'premijer-liga-bih'   => 315,
-        'champions-liga'      => 2,
-        'europa-liga'         => 3,
-        'konferencijska-liga' => 848,
-        'premier-league'      => 39,
-        'la-liga'             => 140,
-        'serie-a'             => 135,
-        'bundesliga'          => 78,
-        'ligue-1'             => 61,
-        'prva-liga-srbija'    => 287,
-        'first-nl-hrvatska'   => 211,
-        'hnl-2'               => 946,
-        'prva-liga-fbih'      => 316,
-        'prva-liga-rs'        => 317,
-        'kup-hrvatska'        => 212,
-        'kup-bosna'           => 314,
-        'kup-srbija'          => 732,
-    ];
-
     public function mount(string $slug): void
     {
         $this->slug = $slug;
-        $this->league = LeagueRoute::resolve($slug, $this->slugMap[$slug] ?? null);
+        abort_unless(LeagueRoute::hasSchedule($slug), 404);
+        $this->league = LeagueRoute::resolve($slug, LeagueRoute::id($slug));
     }
 
     protected function loadFixtures(?int $fixtureSeason, CarbonInterface $now, bool $archive, bool $confirmedOnly, array $excluded): void

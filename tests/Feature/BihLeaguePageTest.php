@@ -27,7 +27,7 @@ class BihLeaguePageTest extends IsolatedSchemaTestCase
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
         DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, round TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER, goals_home INTEGER, goals_away INTEGER)');
-        DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, goals INTEGER)');
+        DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER)');
         DB::statement('CREATE TABLE standings (id INTEGER PRIMARY KEY, league_id INTEGER, team_id INTEGER, season INTEGER, rank INTEGER, played INTEGER, points INTEGER, updated_at TEXT)');
         DB::table('leagues')->insert(['id' => 1, 'api_league_id' => 315, 'name' => 'Premijer liga BiH', 'current_season' => 2025]);
         DB::table('teams')->insert([

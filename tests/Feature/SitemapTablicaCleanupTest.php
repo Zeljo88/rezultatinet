@@ -97,9 +97,14 @@ class SitemapTablicaCleanupTest extends TestCase
             foreach (['raspored', 'strijelci'] as $subpage) {
                 $subpageCanonical = "{$canonical}/{$subpage}";
 
-                $this->get("/liga/{$slug}/{$subpage}")
+                $response = $this->get("/liga/{$slug}/{$subpage}")
                     ->assertOk()
                     ->assertSee('<link rel="canonical" href="'.$subpageCanonical.'">', false);
+                $dom = new \DOMDocument();
+                @$dom->loadHTML($response->getContent());
+                $xpath = new \DOMXPath($dom);
+                $this->assertSame(1, $xpath->query("//main//a[@href='/liga/{$slug}' and contains(.,'Tablica')]")->length);
+                $this->assertSame(0, $xpath->query("//main//a[@href='/liga/{$slug}/strijelci']")->length);
             }
         }
     }
