@@ -5,9 +5,8 @@
 
     RewriteEngine On
 
-    # Resolve these legacy country URLs before host and trailing-slash redirects.
-    RewriteRule ^soccer/usa/?$ https://rezultati.net/liga/major-league-soccer [R=301,L,QSD]
-    RewriteRule ^soccer/nepal/?$ - [G,L]
+    # Let the legacy handler resolve the original path directly, including www and trailing slashes.
+    RewriteRule ^soccer/.+ index.php [END]
 
     # Canonical host: keep every www path/query on a one-hop HTTPS apex URL.
     RewriteCond %{HTTP_HOST} ^www\.rezultati\.net$ [NC]

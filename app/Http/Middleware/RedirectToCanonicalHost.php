@@ -15,6 +15,7 @@ class RedirectToCanonicalHost
 
         if (! config('seo.enforce_canonical_host')
             || $canonicalHost === null
+            || $request->is('soccer/*')
             || ! in_array($request->method(), ['GET', 'HEAD'], true)
             || (strcasecmp($request->getHost(), $canonicalHost) === 0 && $request->isSecure())) {
             return $next($request);
