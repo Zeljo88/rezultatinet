@@ -7,6 +7,8 @@ use App\Models\TennisMatch;
 use Carbon\Carbon;
 use App\Support\MatchTime;
 use App\Support\MatchRoute;
+use App\Support\LeagueRoute;
+use App\Support\FootballFixtureStatus;
 use Livewire\Component;
 use Livewire\Attributes\On;
 
@@ -22,15 +24,16 @@ class LiveScores extends Component
 
     // Priority 1 = Top 5 EU, 2 = Balkan, 3 = WC Qual + CL/EL, 99 = ostale (abecedno)
     private const PRIORITY_LEAGUES = [
+        210 => 0, 315 => 0,
         39  => 1, 140 => 1, 135 => 1, 78  => 1, 61  => 1,   // Top 5 EU
-        210 => 2, 286 => 2, 315 => 2, 382 => 2, 394 => 2, 271 => 2, 113 => 2, // Balkan
+        286 => 2, 373 => 2, 371 => 2, 355 => 2, 664 => 2, 394 => 2, 271 => 2, 113 => 2, // Balkan
         32  => 3, 34  => 3, 30  => 3, 31  => 3, 33  => 3, 2  => 3, 3  => 3, 848 => 3, 5  => 3, // WC Qual + CL/EL
     ];
 
     // Flat list for SQL FIELD() ordering (priority 1 first, then 2, then 3)
     protected array $priorityLeagues = [
         39, 140, 135, 78, 61,
-        210, 286, 315, 382, 394, 271, 113,
+        210, 315, 286, 373, 371, 355, 664, 394, 271, 113,
         32, 34, 30, 31, 33, 2, 3, 848, 5,
     ];
 
@@ -134,9 +137,9 @@ class LiveScores extends Component
         $base = $this->baseQuery();
         return [
             'all'      => (clone $base)->count(),
-            'live'     => (clone $base)->whereIn('fixtures.status_short', ['1H','2H','HT','ET','BT','P'])->count(),
-            'upcoming' => (clone $base)->whereIn('fixtures.status_short', ['NS', 'TBD'])->count(),
-            'finished' => (clone $base)->whereIn('fixtures.status_short', ['FT','AET','PEN'])->count(),
+            'live'     => (clone $base)->whereIn('fixtures.status_short', ['1H','2H','HT','ET','BT','P','LIVE'])->count(),
+            'upcoming' => (clone $base)->whereIn('fixtures.status_short', FootballFixtureStatus::PENDING)->where('fixtures.kick_off', '>=', now('UTC')->subDay())->count(),
+            'finished' => (clone $base)->whereIn('fixtures.status_short', FootballFixtureStatus::COMPLETED)->count(),
         ];
     }
 
@@ -185,7 +188,7 @@ class LiveScores extends Component
         $query = $this->baseQuery();
 
         $liveStatuses = ['1H','2H','ET','BT','P','LIVE','HT'];
-        $ftStatuses   = ['FT','AET','PEN'];
+        $ftStatuses   = FootballFixtureStatus::COMPLETED;
 
         $grouped = [];
         $fixtures = $query->get();
@@ -213,6 +216,14 @@ class LiveScores extends Component
                 'id'             => $fixture->id,
                 'match_url'      => $paths->get($fixture->id),
                 'league_api_id'  => $leagueApiId,
+                'league_slug'    => LeagueRoute::slugFor($fixture->league),
+                'filter_key'     => match (true) {
+                    $isLiveOrHT => 'uzivo',
+                    $isFT => 'zavrseno',
+                    in_array($fixture->status_short, FootballFixtureStatus::PENDING, true)
+                        && !FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, now()) => 'zakazano',
+                    default => 'ostalo',
+                },
                 'status_short'   => $fixture->status_short,
                 'elapsed_minute' => $fixture->elapsed_minute,
                 'kick_off'       => $fixture->kick_off,
@@ -233,7 +244,7 @@ class LiveScores extends Component
         // Sort: priority 1, 2, 3 on top (sorted by priority number), then 99 alphabetically
         $priorityMap = self::PRIORITY_LEAGUES;
 
-        $priorityGroups = [1 => [], 2 => [], 3 => []];
+        $priorityGroups = [0 => [], 1 => [], 2 => [], 3 => []];
         $otherGroups    = [];
 
         foreach ($grouped as $leagueName => $leagueFixtures) {
@@ -250,7 +261,7 @@ class LiveScores extends Component
         // Sort other alphabetically
         ksort($otherGroups);
 
-        $hasPriorityFixtures = !empty($priorityGroups[1]) || !empty($priorityGroups[2]) || !empty($priorityGroups[3]);
+        $hasPriorityFixtures = !empty($priorityGroups[0]) || !empty($priorityGroups[1]) || !empty($priorityGroups[2]) || !empty($priorityGroups[3]);
 
         $this->fixtures = [];
 
@@ -270,7 +281,7 @@ class LiveScores extends Component
                 ];
             }
         } else {
-            $allSorted = array_merge($priorityGroups[1], $priorityGroups[2], $priorityGroups[3], $otherGroups);
+            $allSorted = array_merge($priorityGroups[0], $priorityGroups[1], $priorityGroups[2], $priorityGroups[3], $otherGroups);
 
             // First pass: mark priority-based expanded
             $builtFixtures = [];
@@ -359,6 +370,7 @@ class LiveScores extends Component
             $league = ($game->country_name ? $game->country_name . ' — ' : '') . ($game->league_name ?? 'Košarka');
             $grouped[$league][] = [
                 'type'           => 'basketball',
+                'filter_key'     => $isLive ? 'uzivo' : ($isFT ? 'zavrseno' : ($game->status_short === 'NS' ? 'zakazano' : 'ostalo')),
                 'id'             => $game->id,
                 'status_short'   => $game->status_short,
                 'elapsed_minute' => $game->elapsed,
@@ -391,6 +403,7 @@ class LiveScores extends Component
             $tournament = ($match->country_name ? $match->country_name . ' — ' : '') . ($match->tournament_name ?? 'Tenis');
             $grouped[$tournament][] = [
                 'type'           => 'tennis',
+                'filter_key'     => $isLive ? 'uzivo' : ($isFT ? 'zavrseno' : (in_array($match->status, ['Not Started','NS'], true) ? 'zakazano' : 'ostalo')),
                 'id'             => $match->id,
                 'status_short'   => $isLive ? 'LIVE' : ($isFT ? 'FT' : 'NS'),
                 'elapsed_minute' => null,

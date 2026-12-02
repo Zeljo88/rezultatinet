@@ -113,6 +113,25 @@ class MatchTimeUiTest extends IsolatedSchemaTestCase
         }
     }
 
+    public function test_daily_filters_match_the_rows_and_keep_overdue_games_out_of_the_schedule(): void
+    {
+        foreach (['LIVE', 'WO', 'NS', 'PST'] as $status) {
+            $this->fixture('2026-10-10 15:00:00', $status);
+        }
+        $this->fixture('2026-10-08 12:00:00', 'NS');
+
+        $component = Livewire::test(LiveScores::class)
+            ->assertSet('counts', ['all' => 4, 'live' => 1, 'upcoming' => 1, 'finished' => 1])
+            ->assertSee('data-filter="favoriti"', false)->assertSee('Kalendar utakmica');
+        foreach (['uzivo', 'zavrseno', 'zakazano', 'ostalo'] as $key) {
+            $component->assertSee('data-status="'.$key.'"', false);
+        }
+        $component->call('setDate', '2026-10-08')->assertSet('counts.upcoming', 0)
+            ->assertSee('data-status="ostalo"', false)->assertSeeText('Nepotvrđeno');
+        $this->get('/')->assertOk()->assertSee('data-live-scores', false)
+            ->assertDontSeeText('Sportski centri')->assertDontSeeText('Sljedeće kolo');
+    }
+
     public function test_navigation_and_page_labels_follow_zagreb_midnight_not_utc(): void
     {
         Carbon::setTestNow('2026-10-09 22:30:00 UTC');
