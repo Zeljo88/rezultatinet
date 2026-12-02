@@ -2,6 +2,8 @@
 namespace App\Events;
 
 use App\Models\Fixture;
+use App\Support\FootballFixtureStatus;
+use App\Support\MatchTime;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
@@ -25,12 +27,15 @@ class LiveScoreUpdated implements ShouldBroadcast
     public function broadcastAs(): string { return 'score.updated'; }
 
     public function broadcastWith(): array {
+        $score = $this->fixture->score;
+        $final = FootballFixtureStatus::isCompleted($this->fixture->status_short);
         return [
             'fixture_id' => $this->fixture->id,
+            'match_day'  => $this->fixture->kick_off ? MatchTime::local($this->fixture->kick_off)->toDateString() : null,
             'status'     => $this->fixture->status_short,
             'minute'     => $this->fixture->elapsed_minute,
-            'home_goals' => $this->fixture->score?->home_fulltime ?? 0,
-            'away_goals' => $this->fixture->score?->away_fulltime ?? 0,
+            'home_goals' => $final ? ($score?->home_fulltime ?? $score?->goals_home) : ($score?->goals_home ?? $score?->home_fulltime),
+            'away_goals' => $final ? ($score?->away_fulltime ?? $score?->goals_away) : ($score?->goals_away ?? $score?->away_fulltime),
             'home_team'  => $this->fixture->homeTeam?->name,
             'away_team'  => $this->fixture->awayTeam?->name,
         ];

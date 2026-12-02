@@ -51,6 +51,11 @@
             });
         });
     ">
+    @if($sport === 'football')
+        <live-score-feed hidden wire:key="score-feed-{{ $selectedDate }}" data-channel="live-scores"
+            data-action="loadFixtures" data-day="{{ $selectedDate }}" data-from="{{ $day->startOfDay()->timestamp }}"
+            data-until="{{ $day->startOfDay()->addDay()->addHours(4)->timestamp }}"></live-score-feed>
+    @endif
     <div class="score-controls">
         <div class="score-filterbar" aria-label="Prikaz utakmica" role="group">
             @foreach($filters as $key => [$label, $countKey])
