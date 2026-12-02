@@ -43,6 +43,11 @@ export function watchLiveScores({ initEcho, channelName, active, matches, refres
             echo = await initEcho();
             if (!stopped && echo) {
                 channel = echo.channel(channelName);
+                let joined = false;
+                channel.subscribed(() => {
+                    if (joined || Date.now() - lastRead >= 10000) scheduleRead();
+                    joined = true;
+                });
                 channel.listen('.score.updated', event => {
                     if (matches(event)) scheduleRead();
                 });
@@ -54,14 +59,21 @@ export function watchLiveScores({ initEcho, channelName, active, matches, refres
         }
     }
 
+    function resume() {
+        scheduleRead();
+        check();
+    }
+
     check();
     const interval = setInterval(check, 15000);
-    document.addEventListener('visibilitychange', check);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
     return () => {
         stopped = true;
         clearTimeout(timer);
         clearInterval(interval);
-        document.removeEventListener('visibilitychange', check);
+        document.removeEventListener('visibilitychange', resume);
+        window.removeEventListener('online', resume);
         if (channel) echo.leaveChannel(channelName);
     };
 }
