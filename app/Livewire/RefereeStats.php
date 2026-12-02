@@ -4,6 +4,7 @@ namespace App\Livewire;
 use App\Models\Fixture;
 use App\Support\MatchRoute;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -42,7 +43,7 @@ class RefereeStats extends Component
             ->limit(30)
             ->get()
             ->map(function($r) {
-                $slug = \Illuminate\Support\Str::slug($r->referee);
+                $slug = Str::slug($r->referee);
                 return [
                     'name'         => $r->referee,
                     'slug'         => $slug,
@@ -57,25 +58,36 @@ class RefereeStats extends Component
 
     public function loadReferee(string $slug): void
     {
-        $fixtures = Fixture::with(['homeTeam','awayTeam','league','events'])
-            ->whereNotNull('referee')
-            ->whereIn('status_short', ['FT','AET','PEN'])
-            ->get()
-            ->filter(fn($f) => \Illuminate\Support\Str::slug($f->referee) === $slug);
+        $played = Fixture::query()->whereIn('status_short', ['FT', 'AET', 'PEN']);
+        // Keep the existing PHP slug rules, even for spellings the database collation considers equal.
+        $nameKeys = (clone $played)->toBase()->whereNotNull('referee')
+            ->selectRaw('DISTINCT HEX(referee) AS name_key')->cursor()
+            ->pluck('name_key')
+            ->filter(fn (string $key) => Str::slug(hex2bin($key)) === $slug)
+            ->values()->all();
 
-        if ($fixtures->isEmpty()) { return; }
+        if (!$nameKeys) {
+            return;
+        }
 
-        $refName = $fixtures->first()->referee;
-        $totalMatches = $fixtures->count();
-        $totalYellow = 0; $totalRed = 0;
+        $matches = $played->whereIn(DB::raw('HEX(referee)'), $nameKeys)->withCount([
+            'events as yellow_cards' => fn ($q) => $q->where('type', 'Card')->where('detail', 'Yellow Card'),
+            'events as red_cards' => fn ($q) => $q->where('type', 'Card')->where('detail', 'Red Card'),
+        ]);
+        $totals = DB::query()->fromSub($matches, 'referee_matches')
+            ->selectRaw('COUNT(*) AS matches, SUM(yellow_cards) AS yellow_cards, SUM(red_cards) AS red_cards')
+            ->first();
+        $recent = $matches->with(['homeTeam', 'awayTeam', 'league', 'score'])
+            ->orderByDesc('kick_off')->orderByDesc('id')->limit(10)->get();
+        if ($recent->isEmpty() || !$totals->matches) {
+            return;
+        }
 
-        $recent = $fixtures->sortByDesc('kick_off')->take(10);
+        $totalMatches = (int) $totals->matches;
+        $totalYellow = (int) $totals->yellow_cards;
+        $totalRed = (int) $totals->red_cards;
         $paths = MatchRoute::pathsFor($recent);
-        $this->recentMatches = $recent->map(function($f) use (&$totalYellow, &$totalRed, $paths) {
-            $yellows = $f->events->where('type','Card')->where('detail','Yellow Card')->count();
-            $reds = $f->events->where('type','Card')->where('detail','Red Card')->count();
-            $totalYellow += $yellows;
-            $totalRed += $reds;
+        $this->recentMatches = $recent->map(function($f) use ($paths) {
             $sh = $f->score?->home_fulltime ?? $f->score?->goals_home;
             $sa = $f->score?->away_fulltime ?? $f->score?->goals_away;
             return [
@@ -87,18 +99,18 @@ class RefereeStats extends Component
                 'away_team_name' => $f->awayTeam?->name ?? 'N/A',
                 'score_home'     => $sh,
                 'score_away'     => $sa,
-                'yellow_cards'   => $yellows,
-                'red_cards'      => $reds,
+                'yellow_cards'   => (int) $f->yellow_cards,
+                'red_cards'      => (int) $f->red_cards,
             ];
         })->values()->toArray();
 
         $this->referee = [
-            'name'              => $refName,
+            'name'              => $recent->first()->referee,
             'matches'           => $totalMatches,
             'yellow_cards'      => $totalYellow,
             'red_cards'         => $totalRed,
-            'yellows_per_match' => $totalMatches > 0 ? round($totalYellow / $totalMatches, 1) : 0,
-            'reds_per_match'    => $totalMatches > 0 ? round($totalRed / $totalMatches, 2) : 0,
+            'yellows_per_match' => round($totalYellow / $totalMatches, 1),
+            'reds_per_match'    => round($totalRed / $totalMatches, 2),
         ];
     }
 

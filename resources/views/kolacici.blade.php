@@ -8,7 +8,7 @@
     $metaDescription = 'Saznajte koje kolačiće koristi rezultati.net, zašto ih koristimo i kako možete upravljati vašim postavkama.';
 @endphp
 
-<x-slot name="slot">
+@section('content')
 <div class="max-w-3xl mx-auto px-4 py-8 text-gray-300">
 
     <h1 class="text-2xl font-bold text-white mb-2">Politika kolačića</h1>
@@ -95,4 +95,4 @@
     </section>
 
 </div>
-</x-slot>
+@endsection
