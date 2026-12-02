@@ -20,3 +20,74 @@
 }
 /* Alpine.js cloak — hide elements until Alpine initialises */
 [x-cloak] { display: none !important; }
+
+/* Daily scores */
+.score-page-title { margin: 0 0 .85rem; padding-inline: .25rem; }
+.score-page-title h1 { font-size: clamp(1.35rem, 3vw, 1.65rem); font-weight: 800; letter-spacing: -.035em; }
+.scoreboard { --score-accent: #cffb26; color: #ebedef; min-width: 0; }
+.score-controls, .score-league { background: #141615; border: 1px solid #2a2e2a; border-radius: .75rem; }
+.score-controls { margin-bottom: .85rem; }
+.score-filterbar, .score-days { display: flex; align-items: center; gap: .3rem; padding: .6rem .7rem; }
+.score-filterbar { flex-wrap: wrap; }
+.score-filter, .score-calendar { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; border-radius: .45rem; font-size: .79rem; font-weight: 700; }
+.score-filter { padding: .45rem .7rem; min-height: 36px; background: #222622; color: #d3d9d2; cursor: pointer; }
+.score-filter:hover, .score-day:hover, .score-step:hover:enabled, .score-calendar:hover { background: #30362e; color: white; }
+.score-filter[aria-pressed=true] { background: var(--score-accent); color: #171d08; }
+.score-filter small { font-size: .66rem; font-variant-numeric: tabular-nums; opacity: .8; }
+.score-favorites { margin-left: auto; }
+.score-favorites span { font-size: 1rem; line-height: 1; }
+.score-live-dot { display: inline-block; flex: none; width: .4rem; height: .4rem; border-radius: 50%; background: #ff7468; }
+.score-days { border-top: 1px solid #2a2e2a; padding-block: .35rem; }
+.score-step, .score-day, .score-calendar { color: #abb3a9; cursor: pointer; }
+.score-step { border-radius: .4rem; font-size: 1.5rem; min-width: 28px; min-height: 40px; }
+.score-step:disabled { opacity: .25; cursor: default; }
+.score-day { position: relative; display: grid; flex: 1; min-height: 44px; align-content: center; text-align: center; border-radius: .4rem; }
+.score-day strong { font-size: .77rem; text-transform: capitalize; }
+.score-day small { font-size: .68rem; color: #9da69b; font-variant-numeric: tabular-nums; }
+.score-day[aria-pressed=true] { background: #252d1b; color: var(--score-accent); }
+.score-day[aria-pressed=true] small { color: #d6dfc9; }
+.score-calendar { position: relative; min-height: 40px; padding: .4rem .55rem; margin-left: .3rem; }
+.score-calendar select { position: absolute; inset: 0; opacity: 0; width: 100%; color-scheme: dark; cursor: pointer; }
+.score-calendar-icon { position: relative; display: block; width: 1rem; height: .95rem; border: 1.5px solid currentColor; border-radius: 3px; }
+.score-calendar-icon::before { content: ''; position: absolute; left: 0; right: 0; top: .22rem; border-top: 1px solid; }
+.score-league { margin-bottom: .65rem; overflow: clip; }
+.score-league-head { display: flex; align-items: center; gap: .6rem; padding: 0 .85rem; background: #242925; }
+.score-league-toggle { display: flex; align-items: center; flex: 1; min-width: 0; gap: .55rem; min-height: 44px; padding: .3rem 0; text-align: left; cursor: pointer; }
+.score-league-toggle:disabled { cursor: default; }
+.score-league-toggle img { width: 22px; height: 22px; object-fit: contain; }
+.score-league-name { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 .55rem; line-height: 1.2; }
+.score-league-name small { color: #b6c4b8; font-size: .6rem; letter-spacing: .07em; text-transform: uppercase; font-weight: 700; }
+.score-league-name strong { color: #f0f3ef; font-size: .85rem; }
+.score-chevron { color: #a4afa4; font-size: .7rem; }
+.score-table { padding: .5rem 0 .5rem .3rem; font-size: .72rem; color: #d5e0cc; text-decoration: underline; text-underline-offset: .18rem; }
+.score-match { position: relative; display: grid; grid-template-columns: 2rem 4.1rem minmax(0, 1fr) minmax(2.4rem, auto); align-items: center; gap: .35rem; padding: .36rem .9rem .36rem .45rem; min-height: 57px; border-top: 1px solid #282d29; }
+.score-match:hover, .score-match:focus-within { background: #1c211d; }
+.score-star { position: relative; z-index: 1; min-width: 28px; min-height: 40px; line-height: 1; font-size: 1.2rem; color: #959e96; cursor: pointer; }
+.score-star[aria-pressed=true], .score-star:hover { color: var(--score-accent); }
+.score-clock { display: flex; align-items: center; justify-content: center; gap: .25rem; flex-wrap: wrap; font-size: .73rem; font-variant-numeric: tabular-nums; color: #aeb8af; }
+.score-clock small { width: 100%; font-size: .59rem; text-align: center; }
+.score-teams, .score-values { display: grid; gap: 2px; align-items: center; }
+.score-team, .score-values b { display: flex; align-items: center; height: 20px; font-size: .875rem; }
+.score-team { min-width: 0; gap: .5rem; }
+.score-crest { position: relative; flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
+.score-crest small { color: #b6c8c0; background: #2b3630; border-radius: 4px; width: 16px; height: 16px; line-height: 16px; text-align: center; font-size: .62rem; font-weight: 700; }
+.score-crest img { position: absolute; inset: 0; width: 18px; height: 18px; object-fit: contain; }
+.score-team span, .score-team a { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.score-team a { position: relative; z-index: 1; }
+.score-team a:hover, .score-table:hover { color: var(--score-accent); }
+.score-values b { justify-content: flex-end; color: #f1f3f1; font-variant-numeric: tabular-nums; }
+.score-match[data-status=uzivo] .score-values b, .score-match[data-status=uzivo] .score-clock { color: #ff887c; font-weight: 700; }
+.score-match[data-status=zakazano] .score-values b { color: #758075; }
+.score-values.match-row-link::after { content: ''; position: absolute; inset: 0; }
+.scoreboard :focus-visible, .score-calendar:focus-within { outline: 2px solid var(--score-accent); outline-offset: -2px; }
+.score-empty { padding: 1.6rem 1rem; color: #c1c9bf; text-align: center; font-size: .88rem; }
+@media (max-width: 639px) {
+    .score-page-title, .scoreboard { margin-inline: .5rem; }
+    .score-filterbar, .score-days { gap: .15rem; padding-inline: .25rem; }
+    .score-filter { padding: .35rem .4rem; font-size: .72rem; gap: .2rem; }
+    .score-favorites { margin-left: 0; }
+    .score-calendar-text { display: none; }
+    .score-calendar { padding: .4rem; margin: 0; }
+    .score-match { grid-template-columns: 1.8rem 3.2rem minmax(0, 1fr) auto; padding-inline: .3rem .85rem; }
+    .score-day small { font-size: .65rem; }
+}

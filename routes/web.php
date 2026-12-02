@@ -20,7 +20,7 @@ use App\Livewire\RefereeStats;
 use App\Livewire\LeagueSchedule;
 use App\Livewire\LeagueScorers;
 
-Route::get('/', fn() => view('home', ['sport' => 'football', 'initialTab' => 'live', 'leagueRounds' => \App\Support\LeagueRound::homepage()]));
+Route::get('/', fn() => view('home', ['sport' => 'football', 'initialTab' => 'live']));
 Route::get('/nogomet', [SeoHubController::class, 'sport'])->defaults('sport', 'football')->name('hub.football');
 Route::get('/utakmice-danas', [SeoHubController::class, 'today'])->name('hub.today');
 

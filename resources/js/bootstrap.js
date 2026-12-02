@@ -10,6 +10,7 @@ window._echoPromise = null;
 
 window.initEcho = function() {
     if (window.Echo) return Promise.resolve(window.Echo);
+    if (!import.meta.env.VITE_REVERB_APP_KEY) return Promise.resolve(null);
     if (window._echoPromise) return window._echoPromise;
 
     window._echoPromise = Promise.all([

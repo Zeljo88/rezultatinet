@@ -48,15 +48,8 @@ $dateLabel = $pageDate->locale('bs')->translatedFormat('j. F Y.');
 @endif
 
 @section('content')
-<div class="mb-5 flex items-center justify-between">
-    <div>
-        <h1 class="text-2xl font-black text-white">{{ $isHub ? $hubConfig[$hub]['h1'] : 'Rezultati uživo' }}</h1>
-        <p class="text-gray-500 text-sm mt-0.5">{{ $dateLabel }}</p>
-    </div>
-    <div class="flex items-center gap-2 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2">
-        <span class="w-2 h-2 rounded-full bg-[#FF3B30] animate-pulse inline-block"></span>
-        <span class="text-xs text-gray-500">Ažurira se automatski</span>
-    </div>
+<div class="score-page-title">
+    <h1>{{ $isHub ? $hubConfig[$hub]['h1'] : 'Nogomet uživo' }}</h1>
 </div>
 
 @if($isHub)
@@ -75,23 +68,8 @@ $dateLabel = $pageDate->locale('bs')->translatedFormat('j. F Y.');
         <p>Rezultat, setove i status pratite iz prikaza meča jer se tok susreta i termini mogu mijenjati. Ako želite drugi sport, otvorite <a href="/kosarka" class="text-[#CCFF00] hover:underline">košarkaške</a> ili <a href="/nogomet" class="text-[#CCFF00] hover:underline">nogometne rezultate</a>. Za širi dnevni pregled dostupne su <a href="/utakmice-danas" class="text-[#CCFF00] hover:underline">utakmice danas</a>.</p>
     @endif
 </section>
-@else
-<section class="mb-5 bg-[#111] border border-[#2a2a2a] rounded-xl p-4">
-    <h2 class="font-bold mb-3">Sportski centri</h2>
-    <div class="flex flex-wrap gap-3 text-sm">
-        <a href="/nogomet" class="text-[#CCFF00] hover:underline">Nogomet</a>
-        <a href="/kosarka" class="text-[#CCFF00] hover:underline">Košarka</a>
-        <a href="/tenis" class="text-[#CCFF00] hover:underline">Tenis</a>
-        <a href="/utakmice-danas" class="text-[#CCFF00] hover:underline">Utakmice danas</a>
-    </div>
-</section>
 @endif
 
-{{-- Derby countdown intentionally disconnected: cached documents cannot prove a fresh clock. --}}
-@isset($leagueRounds)
-    @include('partials.home-league-rounds', ['sections' => $leagueRounds])
-@endisset
-<x-affiliate-banner ad-slot="homepage-top" extra-class="mb-4" />
 @livewire('live-scores', ['initialTab' => $initialTab ?? 'live', 'sport' => $sport ?? 'football'])
 
 @if($isHub)
