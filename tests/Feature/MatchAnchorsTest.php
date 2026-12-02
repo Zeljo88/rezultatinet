@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\LiveScores;
+use App\Events\LiveScoreUpdated;
 use App\Livewire\MatchDetail;
 use App\Models\Fixture;
 use App\Models\Team;
@@ -234,7 +235,8 @@ class MatchAnchorsTest extends MatchTimeUiTest
         $this->checkRows($component->html(), 17);
         DB::table('fixtures')->where('status_short', 'NS')->update(['status_short' => '1H', 'elapsed_minute' => 3]);
         DB::table('fixture_scores')->where('fixture_id', 18)->update(['goals_home' => 4]);
-        $component->dispatch('echo:live-scores,score.updated', data: [])->assertSee('4');
+        $component->assertSee('data-channel="live-scores"', false)
+            ->call('loadFixtures')->assertSee('4');
         $this->checkRows($component->html(), 17);
         $component->call('setDate', '2026-10-11')->assertSet('selectedDate', '2026-10-11');
         $this->checkRows($component->html(), 17);
@@ -247,7 +249,7 @@ class MatchAnchorsTest extends MatchTimeUiTest
         $snapshot = $x->query('//*[@data-live-scores]')[0]->getAttribute('wire:snapshot');
         $uri = $x->query('//script[@data-update-uri]')[0]->getAttribute('data-update-uri');
         DB::table('fixture_scores')->where('fixture_id', 18)->update(['goals_home' => 5]);
-        foreach (['score' => ['handleScoreUpdate', [[]]], 'date' => ['setDate', ['2026-10-11']]] as $name => [$method,$params]) {
+        foreach (['score' => ['loadFixtures', []], 'date' => ['setDate', ['2026-10-11']]] as $name => [$method,$params]) {
             $payload = ['components' => [['snapshot' => $snapshot, 'updates' => (object) [], 'calls' => [['path' => '', 'method' => $method, 'params' => $params]]]]];
             $response = $this->postJson($uri, $payload, ['X-Livewire' => 'true'])->assertOk();
             $data = $response->json();
@@ -255,6 +257,22 @@ class MatchAnchorsTest extends MatchTimeUiTest
             file_put_contents($out.'/'.$name.'-response.json', json_encode($data));
             $snapshot = $data['components'][0]['snapshot'];
         }
+    }
+
+    public function test_socket_payload_uses_the_same_score_and_zagreb_day_as_the_scoreboard(): void
+    {
+        $fixture = new Fixture(['status_short' => '2H', 'kick_off' => '2026-10-10 22:30:00']);
+        $fixture->setRelation('homeTeam', null)->setRelation('awayTeam', null);
+        $fixture->setRelation('score', new \App\Models\FixtureScore([
+            'goals_home' => 3, 'goals_away' => 2, 'home_fulltime' => 1, 'away_fulltime' => 0,
+        ]));
+        $broadcast = new LiveScoreUpdated($fixture);
+        $this->assertSame('score.updated', $broadcast->broadcastAs());
+        $live = $broadcast->broadcastWith();
+        $this->assertSame(['2026-10-11', 3, 2], [$live['match_day'], $live['home_goals'], $live['away_goals']]);
+        $fixture->status_short = 'FT';
+        $final = $broadcast->broadcastWith();
+        $this->assertSame([1, 0], [$final['home_goals'], $final['away_goals']]);
     }
 
     public function test_missing_stored_slugs_use_existing_name_fallback_or_numeric_contract(): void

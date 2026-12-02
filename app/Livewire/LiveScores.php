@@ -10,7 +10,6 @@ use App\Support\MatchRoute;
 use App\Support\LeagueRoute;
 use App\Support\FootballFixtureStatus;
 use Livewire\Component;
-use Livewire\Attributes\On;
 
 class LiveScores extends Component
 {
@@ -425,14 +424,6 @@ class LiveScores extends Component
     public function setTab(string $tab): void
     {
         $this->tab = $tab;
-        $this->loadFixtures();
-    }
-
-    // ─── Real-time score updates ──────────────────────────────────────────────
-
-    #[On('echo:live-scores,score.updated')]
-    public function handleScoreUpdate(array $data): void
-    {
         $this->loadFixtures();
     }
 

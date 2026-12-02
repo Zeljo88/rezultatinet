@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { watchLiveScores } from './live-score-updates';
 window.axios = axios;
 
 window.axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
@@ -27,25 +28,31 @@ window.initEcho = function() {
             forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',
             enabledTransports: ['ws', 'wss'],
         });
-        // Signal Livewire that Echo is ready
-        document.dispatchEvent(new Event('echo:ready'));
         return window.Echo;
+    }).catch(error => {
+        window._echoPromise = null;
+        throw error;
     });
 
     return window._echoPromise;
 };
 
-// Auto-init Echo on pages with live components
-// Done immediately (but non-blocking) since app.js is a module/deferred
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() {
-        if (document.querySelector('[data-live-scores]') || document.querySelector('[data-echo-init]')) {
-            window.initEcho();
-        }
-    });
-} else {
-    // Already loaded
-    if (document.querySelector('[data-live-scores]') || document.querySelector('[data-echo-init]')) {
-        window.initEcho();
+customElements.define('live-score-feed', class extends HTMLElement {
+    connectedCallback() {
+        const owner = this.closest('[wire\\:id]');
+        if (!owner || this.stop) return;
+        this.stop = watchLiveScores({
+            initEcho: window.initEcho,
+            channelName: this.dataset.channel,
+            active: () => !document.hidden && Date.now() >= Number(this.dataset.from || 0) * 1000
+                && (!this.dataset.until || Date.now() < Number(this.dataset.until) * 1000),
+            matches: event => !this.dataset.day || !event.match_day || event.match_day === this.dataset.day,
+            refresh: () => window.Livewire?.find(owner.getAttribute('wire:id'))?.$call(this.dataset.action),
+        });
     }
-}
+
+    disconnectedCallback() {
+        this.stop?.();
+        this.stop = null;
+    }
+});

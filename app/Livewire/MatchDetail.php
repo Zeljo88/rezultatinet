@@ -9,7 +9,6 @@ use App\Support\MatchRoute;
 use App\Support\SportsEventStatus;
 use Illuminate\Http\RedirectResponse;
 use Livewire\Component;
-use Livewire\Attributes\On;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 
@@ -109,7 +108,6 @@ class MatchDetail extends Component
 
     public function setTab(string $tab): void { $this->activeTab = $tab; }
 
-    #[On('echo:fixture.{fixture.id},score.updated')]
     public function refresh(): void
     {
         $this->fixture = $this->fixture->fresh(['homeTeam','awayTeam','score','league','events']);

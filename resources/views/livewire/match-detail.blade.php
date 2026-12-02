@@ -18,6 +18,12 @@
     }
 @endphp
 
+    @if(!\App\Support\FootballFixtureStatus::isTerminal($fixture->status_short) && $fixture->kick_off)
+        <live-score-feed hidden data-channel="fixture.{{ $fixture->id }}" data-action="refresh"
+            data-from="{{ $fixture->kick_off->copy()->subMinutes(15)->timestamp }}"
+            data-until="{{ ($isLive || $isHT) ? '' : $fixture->kick_off->copy()->addHours(8)->timestamp }}"></live-score-feed>
+    @endif
+
     {{-- SportsEvent JSON-LD schema is injected via MatchDetail::buildSchemaBlocks() into layouts.app head --}}
 
     {{-- Back --}}
@@ -438,22 +444,5 @@
     @endif
 
     <x-affiliate-banner ad-slot="match-bottom" extra-class="mt-4" />
-
-    @if($isLive)
-    <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        if (typeof window.Echo === 'undefined') return;
-        window.Echo.channel('fixture.{{ $fixture->id }}')
-            .listen('.score.updated', (data) => {
-                const homeScore = document.getElementById('score-home');
-                const awayScore = document.getElementById('score-away');
-                const minute = document.getElementById('match-minute');
-                if (homeScore) homeScore.textContent = data.home_goals !== undefined ? data.home_goals : (data.goals_home ?? 0);
-                if (awayScore) awayScore.textContent = data.away_goals !== undefined ? data.away_goals : (data.goals_away ?? 0);
-                if (minute && data.minute !== undefined) minute.textContent = data.minute;
-            });
-    });
-    </script>
-    @endif
 
 </div>
