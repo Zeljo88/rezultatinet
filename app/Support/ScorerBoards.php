@@ -8,8 +8,14 @@ use Illuminate\Support\Facades\Storage;
 
 final class ScorerBoards
 {
-    public const SLUGS = ['hnl', 'premier-league', 'la-liga', 'bundesliga', 'serie-a',
+    public const ORIGINAL = ['hnl', 'premier-league', 'la-liga', 'bundesliga', 'serie-a',
         'ligue-1', 'champions-liga', 'europa-liga', 'superliga-srbija', 'premijer-liga-bih'];
+
+    public const ADDITIONAL = ['prva-liga-srbija', 'first-nl-hrvatska', 'hnl-2',
+        'prva-liga-fbih', 'prva-liga-rs', 'konferencijska-liga', 'snl',
+        'prva-liga-crne-gore', 'superliga-kosova', 'prva-liga-makedonije'];
+
+    public const SLUGS = [...self::ORIGINAL, ...self::ADDITIONAL];
 
     public const ENDPOINTS = ['goals' => 'topscorers', 'assists' => 'topassists'];
 
@@ -25,7 +31,8 @@ final class ScorerBoards
             ->get()->keyBy('api_league_id');
         $result = [];
         foreach (self::SLUGS as $slug) {
-            if ($league = $leagues->get(LeagueRoute::id($slug))) {
+            $league = $leagues->get(LeagueRoute::id($slug));
+            if ($league && LeagueRoute::slugFor($league) === $slug) {
                 $result[$slug] = $league;
             }
         }

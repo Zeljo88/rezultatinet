@@ -128,6 +128,60 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_additional_rankings_preserve_the_original_deadline_and_hide_missing_metrics(): void
+    {
+        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Sleep::fake();
+        DB::statement('ALTER TABLE leagues ADD COLUMN country TEXT');
+        $maps = ['prva-liga-srbija' => 287, 'first-nl-hrvatska' => 211, 'hnl-2' => 946,
+            'prva-liga-fbih' => 316, 'prva-liga-rs' => 317, 'konferencijska-liga' => 848,
+            'snl' => 373, 'prva-liga-crne-gore' => 355, 'superliga-kosova' => 664, 'prva-liga-makedonije' => 371];
+        $this->assertEqualsCanonicalizing(\App\Support\SitemapLeaguePolicy::SLUGS, \App\Support\ScorerBoards::SLUGS);
+        foreach ($maps as $slug => $id) {
+            $this->assertSame($id, \App\Support\LeagueRoute::id($slug));
+            DB::table('leagues')->insert(['api_league_id' => $id, 'name' => $slug,
+                'country' => \App\Support\LeagueRoute::regional($slug)['country'] ?? 'World']);
+        }
+        DB::table('leagues')->where('api_league_id', 373)->update(['country' => 'Bulgaria']);
+        $this->assertArrayNotHasKey('snl', \App\Support\ScorerBoards::leagues());
+        DB::table('leagues')->where('api_league_id', 373)->update(['country' => 'Slovenia']);
+        $deadline = (string) now()->addHours(70)->timestamp;
+        $disk->put('scorer-boards/next-run', $deadline);
+        $quota = $this->mock(\App\Contracts\ApiFootballQuotaStore::class);
+        $quota->shouldReceive('reserve')->with('scorers', 'SyncTopScorers')->andReturn(['allowed' => true]);
+        $quota->shouldReceive('record');
+        Http::fake(function ($request) {
+            $id = (int) $request['league'];
+            $assists = str_contains($request->url(), 'topassists');
+            $rows = $id === 316 || ($id === 317 && $assists) ? [] : [[
+                'player' => ['id' => 1, 'name' => "Player $id"],
+                'statistics' => [['league' => ['id' => $id, 'season' => 2026],
+                    'team' => ['name' => "Club $id"], 'goals' => ['total' => 7, 'assists' => 4]]],
+            ]];
+            return Http::response(['parameters' => ['league' => $id, 'season' => 2026],
+                'errors' => [], 'results' => count($rows), 'response' => $rows]);
+        });
+        config(['api_football.budgets.scorers' => 20]);
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertNothingSent();
+        config(['api_football.budgets.scorers' => 40]);
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertSentCount(20);
+        $this->assertSame($deadline, $disk->get('scorer-boards/next-run'));
+        $this->assertSame((string) now()->addHours(72)->timestamp, $disk->get('scorer-boards/next-run-additional'));
+        $this->get('/strijelci?liga=snl&prikaz=assists')->assertOk()->assertSee('Player 373')->assertSee('Asistencije')
+            ->assertDontSee('liga=prva-liga-fbih');
+        $this->get('/liga/snl/strijelci')->assertOk()->assertSee('Player 373')->assertSee('prikaz=assists');
+        $this->get('/liga/prva-liga-rs/strijelci')->assertOk()->assertSee('Player 317')->assertDontSee('prikaz=assists');
+        $this->get('/sitemap-leagues.xml')->assertSee('/liga/snl/strijelci')->assertDontSee('/liga/prva-liga-fbih/strijelci');
+        $this->travel(70)->hours();
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertSentCount(22);
+        $this->travel(2)->hours();
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertSentCount(42);
+    }
+
     public function test_scorer_overview_and_capped_refresh(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');
