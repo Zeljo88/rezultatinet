@@ -1,0 +1,28 @@
+@foreach($matches as $match)
+    @php
+        $kickoff = \App\Support\MatchTime::local($match['kick_off']);
+        $round = preg_replace('/^Regular Season - (\d+)$/', '$1. kolo', $match['round'] ?? '');
+    @endphp
+    <a class="league-match" href="{{ $match['match_url'] }}">
+        <div class="league-time">
+            <time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y') }}</time>
+            @if($match['is_ft'])
+                <span>{{ match ($match['status_short']) { 'AET' => 'Produžeci', 'PEN' => 'Penali', default => 'Kraj' } }}</span>
+            @elseif($match['status_short'] === 'TBD')
+                <span>Nepotvrđeno</span>
+            @else
+                <strong>{{ $kickoff->format('H:i') }}</strong>
+            @endif
+        </div>
+        <div class="league-pair">
+            @foreach(['home', 'away'] as $side)
+                <div>
+                    @if($match[$side.'_team_logo'])<img class="club-crest" src="{{ $match[$side.'_team_logo'] }}" alt="" loading="lazy" onerror="this.hidden=true">@endif
+                    <span>{{ $match[$side.'_team_name'] }}</span>
+                    @if($match['is_ft'])<b>{{ $match['score_'.$side] ?? '–' }}</b>@endif
+                </div>
+            @endforeach
+        </div>
+        @if($round)<small>{{ $round }}</small>@endif
+    </a>
+@endforeach

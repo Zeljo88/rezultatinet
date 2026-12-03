@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\Standing;
+use App\Models\Fixture;
+use App\Models\League;
 
 final class SitemapLeaguePolicy
 {
@@ -32,6 +34,30 @@ final class SitemapLeaguePolicy
 
     /** Existing 2025/26 archive routes and their final club counts. */
     private const FINAL_ARCHIVES = ['hnl' => 10, 'la-liga' => 20, 'premier-league' => 20];
+
+    /** Mirror the schedule's season rules in bulk, including archive-only competitions. */
+    public static function resultSlugs(): array
+    {
+        $now = now();
+        $leagues = League::whereIn('api_league_id', array_map(LeagueRoute::id(...), self::SLUGS))->get();
+        $fixtures = Fixture::whereIn('league_id', $leagues->pluck('id'))
+            ->whereBetween('season', [1000, 9998])->where('kick_off', '<=', $now);
+        $recent = (clone $fixtures)->where('kick_off', '>=', $now->copy()->subDays(LeagueSeason::RECENT_DAYS))
+            ->groupBy('league_id')->selectRaw('league_id, MAX(season) AS latest')->pluck('latest', 'league_id');
+        $finished = $fixtures->whereIn('status_short', LeagueSeason::RESULTS)
+            ->select('league_id', 'season')->distinct()->get()->groupBy('league_id');
+        $included = [];
+        foreach ($leagues as $league) {
+            $slug = LeagueRoute::slugFor($league);
+            $seasons = $finished->get($league->id);
+            if ($slug && $seasons && (!LeagueSeason::requiresRecentFixtures($slug)
+                || $seasons->contains('season', $recent->get($league->id)))) {
+                $included[] = $slug;
+            }
+        }
+
+        return $included;
+    }
 
     public static function finalArchiveUrls(): array
     {

@@ -1,61 +1,10 @@
-<div class="max-w-4xl mx-auto px-4 py-6 space-y-6">
-
-    {{-- BREADCRUMB NAV --}}
-    <nav aria-label="breadcrumb" class="text-xs text-gray-500">
-        <ol class="flex items-center gap-1.5 flex-wrap">
-            <li><a href="/" class="hover:text-[#CCFF00] transition">Rezultati</a></li>
-            <li class="text-gray-600">/</li>
-            <li>
-                <a href="/liga/{{ $slug }}" class="hover:text-[#CCFF00] transition">
-                    @if($league->logo_url)
-                        <img src="{{ $league->logo_url }}" alt="" class="inline w-4 h-4 object-contain mr-1 align-middle" loading="lazy">
-                    @endif
-                    {{ $regionalLeague['title'] ?? $league->name }}
-                </a>
-            </li>
-            <li class="text-gray-600">/</li>
-            <li class="text-white font-semibold">Strijelci</li>
-        </ol>
-    </nav>
-
-    {{-- PAGE HEADER --}}
-    <div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5">
-        <div class="flex items-center gap-3 mb-3">
-            @if($league->logo_url)
-                <img src="{{ $league->logo_url }}" alt="{{ $league->name }}" class="w-10 h-10 object-contain" loading="lazy">
-            @endif
-            <div>
-                <h1 class="text-xl font-black text-white">
-                    {{ $leagueName }} Strijelci {{ $season }}
-                </h1>
-                <p class="text-sm text-gray-400 mt-1">Vodeći strijelci u {{ $leagueName }} za sezonu {{ $season }}.</p>
-            </div>
-        </div>
-        {{-- Sub-page navigation --}}
-        <div class="flex flex-wrap gap-2 mt-3">
-            <a href="/liga/{{ $slug }}" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
-                ⚽ Rezultati
-            </a>
-            @if(\App\Support\LeagueRoute::hasHub($slug))
-            <a href="/liga/{{ $slug }}" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
-                📊 Tablica
-            </a>
-            @endif
-            <a href="/liga/{{ $slug }}/raspored" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#2a2a2a] text-gray-300 hover:text-white transition">
-                📅 Raspored
-            </a>
-            @if($hnlTable || !empty($scorers))
-            <span class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#CCFF00] text-black">
-                🥅 Strijelci
-            </span>
-            @endif
-        </div>
-    </div>
+<div class="league-centre space-y-4">
+    @include('livewire.partials.league-header', ['pageName' => 'Strijelci', 'heading' => $leagueName, 'displaySeason' => $season])
 
     {{-- SCORERS LIST --}}
     <section class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
         <h2 class="text-base font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
-            🥅 Lista strijelaca — {{ $leagueName }} {{ $season }}
+            Lista strijelaca — {{ $leagueName }} {{ $season }}
         </h2>
         @if($hnlTable)
             <p class="px-4 py-3 text-sm text-gray-300">

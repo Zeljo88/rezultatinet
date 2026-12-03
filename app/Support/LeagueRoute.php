@@ -53,6 +53,19 @@ final class LeagueRoute
         ],
     ];
 
+    public static function title(string $slug, string $fallback): string
+    {
+        return match ($slug) {
+            'hnl' => 'SuperSport HNL', 'premijer-liga-bih' => 'Premijer liga BiH',
+            'superliga-srbija' => 'Super liga Srbije', 'prva-liga-srbija' => 'Prva liga Srbije',
+            'first-nl-hrvatska' => 'Prva NL', 'hnl-2' => 'Druga NL',
+            'prva-liga-fbih' => 'Prva liga FBiH', 'prva-liga-rs' => 'Prva liga RS',
+            'champions-liga' => 'Liga prvaka', 'europa-liga' => 'Europska liga',
+            'konferencijska-liga' => 'Konferencijska liga',
+            default => self::REGIONAL[$slug]['title'] ?? $fallback,
+        };
+    }
+
     public static function id(string $slug): ?int
     {
         return self::REGIONAL[$slug]['apiId'] ?? self::COMPETITIONS[$slug] ?? null;

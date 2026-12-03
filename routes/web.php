@@ -129,6 +129,7 @@ Route::get('/sitemap-leagues.xml', function () {
     // Canonical league landing pages and supported sub-pages.
     $leagues = SitemapLeaguePolicy::SLUGS;
     $scorerSlugs = LeagueScorerData::sitemapSlugs();
+    $resultSlugs = SitemapLeaguePolicy::resultSlugs();
     foreach (SitemapLeaguePolicy::finalArchiveUrls() as $archiveUrl) {
         $urls->push(['loc' => $archiveUrl, 'changefreq' => 'yearly', 'priority' => '0.6']);
     }
@@ -136,6 +137,9 @@ Route::get('/sitemap-leagues.xml', function () {
     foreach ($leagues as $slug) {
         $urls->push(['loc' => url("/liga/{$slug}"), 'changefreq' => 'hourly', 'priority' => '0.8']);
         $urls->push(['loc' => url("/liga/{$slug}/raspored"), 'changefreq' => 'daily', 'priority' => '0.7']);
+        if (in_array($slug, $resultSlugs, true)) {
+            $urls->push(['loc' => url("/liga/{$slug}/raspored").'?prikaz=rezultati', 'changefreq' => 'daily', 'priority' => '0.7']);
+        }
         if (in_array($slug, $scorerSlugs, true)) {
             $urls->push(['loc' => url("/liga/{$slug}/strijelci"), 'changefreq' => 'weekly', 'priority' => '0.7']);
         }
