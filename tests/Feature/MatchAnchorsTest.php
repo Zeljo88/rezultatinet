@@ -247,6 +247,27 @@ class MatchAnchorsTest extends MatchTimeUiTest
         $this->assertCount(0, $this->xpath($html)->query('//a[@href="/tim/"]'));
     }
 
+    public function test_homepage_keeps_its_full_tab_title_across_live_updates_and_date_changes(): void
+    {
+        $this->inventory();
+        $html = $this->get('/')->assertOk()->getContent();
+        $x = $this->xpath($html);
+        $this->assertSame('Rezultati Uživo ⚽ Danas | HNL, Liga Prvaka, Bundesliga — rezultati.net', $x->evaluate('string(//title)'));
+        $this->assertStringNotContainsString('document.title =', $html);
+        $snapshot = $x->query('//*[@data-live-scores]')[0]->getAttribute('wire:snapshot');
+        $uri = $x->query('//script[@data-update-uri]')[0]->getAttribute('data-update-uri');
+        foreach ([['loadFixtures', []], ['setDate', ['2026-10-11']], ['setDate', ['2026-10-10']]] as [$method, $params]) {
+            $payload = ['components' => [['snapshot' => $snapshot, 'updates' => (object) [],
+                'calls' => [['path' => '', 'method' => $method, 'params' => $params]]]]];
+            $component = $this->postJson($uri, $payload, ['X-Livewire' => 'true'])->assertOk()->json('components.0');
+            $this->assertStringNotContainsString('document.title =', $component['effects']['html']);
+            $snapshot = $component['snapshot'];
+        }
+
+        Livewire::flushState();
+        $this->get('/nogomet')->assertOk()->assertSee('document.title =', false);
+    }
+
     public function test_anchor_reactive_event_date_change_and_browser_responses(): void
     {
         $this->inventory();

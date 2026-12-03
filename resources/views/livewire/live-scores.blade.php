@@ -32,9 +32,11 @@
             try { localStorage.setItem('rezultati:favoriti:{{ $sport }}', JSON.stringify(this.favorites)); } catch {}
         }
     }"
+    @unless($keepPageTitle ?? false)
     x-effect="document.title = $wire.selectedDate === '{{ $today->toDateString() }}'
         ? ($wire.counts.live ? 'UŽIVO (' + $wire.counts.live + ') | rezultati.net' : pageTitle)
         : $wire.selectedDate.split('-').reverse().join('.') + '. | rezultati.net'"
+    @endunless
     x-init="
         let focusedMatch = null;
         $wire.$hook('morph', ({ el }) => {

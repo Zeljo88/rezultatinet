@@ -9,6 +9,7 @@ use App\Support\MatchTime;
 use App\Support\MatchRoute;
 use App\Support\LeagueRoute;
 use App\Support\FootballFixtureStatus;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class LiveScores extends Component
@@ -20,6 +21,10 @@ class LiveScores extends Component
     public bool $sportAvailable = true;
     public string $selectedDate;
     public string $filter = 'sve';
+
+    // Remember the original page because later requests use the Livewire update URL.
+    #[Locked]
+    public bool $keepPageTitle = false;
 
     // Priority 1 = Top 5 EU, 2 = Balkan, 3 = WC Qual + CL/EL, 99 = ostale (abecedno)
     private const PRIORITY_LEAGUES = [
@@ -38,6 +43,7 @@ class LiveScores extends Component
 
     public function mount(string $initialTab = 'today', string $sport = 'football'): void
     {
+        $this->keepPageTitle = request()->is('/');
         $this->tab          = $initialTab;
         $this->sport        = $sport;
         $todayLocal = MatchTime::today();
