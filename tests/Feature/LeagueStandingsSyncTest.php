@@ -176,6 +176,36 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $this->assertEquals($saved, $this->snapshot());
     }
 
+    public function test_prva_refresh_preserves_archive_and_keeps_rearranged_games_visible(): void
+    {
+        DB::table('leagues')->insert(['id' => 8, 'api_league_id' => 287, 'name' => 'Prva Liga', 'country' => 'Serbia']);
+        foreach (range(11, 16) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}", 'slug' => "klub-{$id}"]);
+        }
+        foreach (range(1, 10) as $rank) {
+            DB::table('standings')->insert(['league_id' => 8, 'season' => 2025, 'team_id' => $rank, 'rank' => $rank]);
+        }
+        foreach (range(1, 8) as $id) {
+            DB::table('fixtures')->insert(['league_id' => 8, 'season' => 2026, 'home_team_id' => $id, 'away_team_id' => $id + 8,
+                'kick_off' => '2026-12-12 14:00:00', 'round' => 'Regular Season - 19', 'status_short' => 'FT']);
+        }
+        foreach ([20 => '2027-01-10', 21 => '2027-01-08'] as $round => $date) {
+            DB::table('fixtures')->insert(['league_id' => 8, 'season' => 2026, 'home_team_id' => 1, 'away_team_id' => $round - 10,
+                'kick_off' => $date.' 12:00:00', 'round' => 'Regular Season - '.$round, 'status_short' => 'NS']);
+        }
+        $table = $this->response(287, 16);
+        Http::fakeSequence()->push($table)->push($table);
+        $this->artisan('sync:standings --league=287')->assertSuccessful();
+        $saved = $this->snapshot();
+        $this->artisan('sync:standings --league=287')->assertSuccessful();
+        $this->assertEquals($saved, $this->snapshot());
+        foreach (['', '/raspored'] as $suffix) {
+            $this->get('/liga/prva-liga-srbija'.$suffix)->assertOk()->assertSee('21. kolo · 2026/27')
+                ->assertSee('Zaostala utakmica 20. kola')->assertSee('10.01.2027. 13:00');
+        }
+        $this->get('/liga/prva-liga-srbija?sezona=2025')->assertOk()->assertSee('Dostupni arhivski poredak (10 klubova)');
+    }
+
     public function test_serbian_refresh_keeps_the_championship_archive_and_hands_over_to_the_next_round(): void
     {
         DB::table('leagues')->insert(['id' => 8, 'api_league_id' => 286, 'name' => 'Super Liga', 'country' => 'Serbia']);

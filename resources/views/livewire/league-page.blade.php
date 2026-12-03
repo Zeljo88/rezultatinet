@@ -30,7 +30,7 @@
         $displaySeason = $inArchive ? '2025/26' : ($standingsLabel ?? $seasonLabel);
         $currentLink = route('league.page', $slug).'#tablica';
         $currentLabel = 'Aktualna tablica';
-        $archiveText = in_array($slug, ['snl', 'superliga-srbija'], true) ? 'Arhiva 2025/26' : 'Konačna tablica 2025/26';
+        $archiveText = in_array($slug, ['snl', 'superliga-srbija', 'prva-liga-srbija'], true) ? 'Arhiva 2025/26' : 'Konačna tablica 2025/26';
     @endphp
     @if($useHnl)
         @php

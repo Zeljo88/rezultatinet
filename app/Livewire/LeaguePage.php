@@ -9,6 +9,7 @@ use App\Services\LeagueStandingsSync;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Support\CompetitionNames;
 use App\Support\LeagueRound;
 use App\Support\HnlStandingsSplits;
 use App\Support\LeagueRoute;
@@ -25,6 +26,11 @@ class LeaguePage extends Component
     private const TABLE_ARCHIVE_SEASON = 2025;
 
     private const TABLE_DISPLAY = [
+        'prva-liga-srbija' => [
+            'title' => 'Prva liga Srbije', 'genitive' => 'Prve lige Srbije', 'showGoals' => true,
+            'source' => 'https://fss.rs/takmicenje/mozzart-bet-prva-liga-srbije-26-27/?script=lat',
+            'sourceLabel' => 'Službena tablica Fudbalskog saveza Srbije',
+        ],
         'superliga-srbija' => [
             'title' => 'Super liga Srbije', 'subtitle' => 'Srbija · Nogomet', 'genitive' => 'Super lige Srbije',
             'showGoals' => true, 'source' => 'https://fss.rs/takmicenje/mozzart-bet-super-liga-srbije-26-27/?script=lat', 'sourceLabel' => 'Službena tablica Fudbalskog saveza Srbije',
@@ -186,7 +192,7 @@ class LeaguePage extends Component
             };
         }
         $archiveRequested = request()->query('sezona') === (string) self::TABLE_ARCHIVE_SEASON;
-        $this->regionalArchive = in_array($slug, ['snl', 'superliga-srbija'], true) && $archiveRequested;
+        $this->regionalArchive = in_array($slug, ['snl', 'superliga-srbija', 'prva-liga-srbija'], true) && $archiveRequested;
         $this->bihArchive = $slug === 'premijer-liga-bih' && $archiveRequested;
         $this->laLigaArchive = $slug === 'la-liga' && $archiveRequested;
         $this->premierLeagueArchive = $slug === 'premier-league' && $archiveRequested;
@@ -243,9 +249,9 @@ class LeaguePage extends Component
                 'status_short'   => $f->status_short,
                 'elapsed_minute' => $f->elapsed_minute,
                 'kick_off'       => $f->kick_off,
-                'home_team_name' => $f->homeTeam?->name ?? 'N/A',
+                'home_team_name' => CompetitionNames::side($f, 'home', $this->league) ?? 'N/A',
                 'home_team_logo' => $f->homeTeam?->logo_url,
-                'away_team_name' => $f->awayTeam?->name ?? 'N/A',
+                'away_team_name' => CompetitionNames::side($f, 'away', $this->league) ?? 'N/A',
                 'away_team_logo' => $f->awayTeam?->logo_url,
                 'home_team_id'   => $f->home_team_id,
                 'away_team_id'   => $f->away_team_id,
@@ -361,6 +367,7 @@ class LeaguePage extends Component
 
         $expected = match ($this->slug) {
             'snl' => LeagueStandingsSync::CLUB_COUNTS[373],
+            'prva-liga-srbija' => $this->regionalArchive ? 10 : LeagueStandingsSync::CLUB_COUNTS[287],
             'superliga-srbija' => $this->regionalArchive ? 8 : LeagueStandingsSync::CLUB_COUNTS[286],
             'la-liga' => LeagueStandingsSync::CLUB_COUNTS[140],
             'premier-league' => LeagueStandingsSync::CLUB_COUNTS[39],
@@ -377,7 +384,7 @@ class LeaguePage extends Component
 
     private function usesFixtureSeason(): bool
     {
-        return in_array($this->slug, ['premijer-liga-bih', 'superliga-srbija'], true) || LeagueRoute::regional($this->slug) !== null;
+        return in_array($this->slug, ['premijer-liga-bih', 'superliga-srbija', 'prva-liga-srbija'], true) || LeagueRoute::regional($this->slug) !== null;
     }
 
     private function fixtureSeasonStart(): ?int
@@ -442,13 +449,13 @@ class LeaguePage extends Component
             ->orderBy('kick_off')
             ->take(5)
             ->get();
-        $paths = $this->slug === 'superliga-srbija' || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
+        $paths = in_array($this->slug, ['superliga-srbija', 'prva-liga-srbija'], true) || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
 
         return $fixtures->map(fn($f) => [
                 'kick_off'       => $f->kick_off,
                 'match_url'      => $paths->get($f->id),
-                'home_team_name' => $f->homeTeam?->name ?? 'N/A',
-                'away_team_name' => $f->awayTeam?->name ?? 'N/A',
+                'home_team_name' => CompetitionNames::side($f, 'home', $this->league) ?? 'N/A',
+                'away_team_name' => CompetitionNames::side($f, 'away', $this->league) ?? 'N/A',
                 'home_team_slug' => $f->homeTeam?->slug,
                 'away_team_slug' => $f->awayTeam?->slug,
             ])
@@ -474,15 +481,15 @@ class LeaguePage extends Component
             ->orderByDesc('kick_off')
             ->take(5)
             ->get();
-        $paths = $this->slug === 'superliga-srbija' || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
+        $paths = in_array($this->slug, ['superliga-srbija', 'prva-liga-srbija'], true) || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
 
         return $fixtures->map(function ($fixture) use ($paths) {
                 $slug = MatchRoute::slugFor($fixture);
 
                 return [
                     'kick_off' => $fixture->kick_off,
-                    'home_team_name' => $fixture->homeTeam?->name ?? 'N/A',
-                    'away_team_name' => $fixture->awayTeam?->name ?? 'N/A',
+                    'home_team_name' => CompetitionNames::side($fixture, 'home', $this->league) ?? 'N/A',
+                    'away_team_name' => CompetitionNames::side($fixture, 'away', $this->league) ?? 'N/A',
                     'home_team_slug' => $fixture->homeTeam?->slug,
                     'away_team_slug' => $fixture->awayTeam?->slug,
                     'score_home' => $fixture->score?->home_fulltime ?? $fixture->score?->goals_home,
@@ -500,8 +507,8 @@ class LeaguePage extends Component
     /** All relations are eager loaded by the caller; URL generation must do no SQL. */
     protected function hnlFixture(Fixture $fixture, bool $withScore = true): array
     {
-        $homeName = $this->hnlTeamName($fixture->homeTeam?->name);
-        $awayName = $this->hnlTeamName($fixture->awayTeam?->name);
+        $homeName = $this->hnlTeamName(CompetitionNames::side($fixture, 'home', $this->league));
+        $awayName = $this->hnlTeamName(CompetitionNames::side($fixture, 'away', $this->league));
         $slug = $homeName !== '' && $awayName !== '' ? MatchRoute::slugFor($fixture) : null;
         $homeLabel = $homeName !== '' ? $homeName : 'Naziv domaće ekipe nije dostupan';
         $awayLabel = $awayName !== '' ? $awayName : 'Naziv gostujuće ekipe nije dostupan';
@@ -698,10 +705,10 @@ class LeaguePage extends Component
             $event = [
                 '@context'    => 'https://schema.org',
                 '@type'       => 'SportsEvent',
-                'name'        => ($fixture->homeTeam?->name ?? '') . ' vs ' . ($fixture->awayTeam?->name ?? ''),
+                'name'        => (CompetitionNames::side($fixture, 'home', $this->league) ?? '') . ' vs ' . (CompetitionNames::side($fixture, 'away', $this->league) ?? ''),
                 'startDate'   => $fixture->kick_off ? \Carbon\Carbon::parse($fixture->kick_off)->toIso8601String() : '',
-                'homeTeam'    => ['@type' => 'SportsTeam', 'name' => $fixture->homeTeam?->name ?? ''],
-                'awayTeam'    => ['@type' => 'SportsTeam', 'name' => $fixture->awayTeam?->name ?? ''],
+                'homeTeam'    => ['@type' => 'SportsTeam', 'name' => CompetitionNames::side($fixture, 'home', $this->league) ?? ''],
+                'awayTeam'    => ['@type' => 'SportsTeam', 'name' => CompetitionNames::side($fixture, 'away', $this->league) ?? ''],
                 'eventStatus' => 'https://schema.org/EventScheduled',
                 'sport'       => 'Football',
                 'url'         => $leagueUrl,
@@ -725,6 +732,11 @@ class LeaguePage extends Component
 
         $regional = LeagueRoute::regional($this->slug);
         $tableDisplay = $this->tableDisplay();
+        if ($this->regionalArchive && $this->slug === 'prva-liga-srbija') {
+            $tableDisplay['archiveLabel'] = 'Dostupni arhivski poredak (10 klubova)';
+            $tableDisplay['source'] = 'https://fss.rs/';
+            $tableDisplay['sourceLabel'] = 'Fudbalski savez Srbije';
+        }
         if ($this->regionalArchive && $this->slug === 'superliga-srbija') {
             $tableDisplay['source'] = 'https://fss.rs/takmicenje/mozzart-bet-super-liga-srbije-25-26-play-off/?script=lat';
             $tableDisplay['archiveLabel'] = 'Konačni poredak skupine za prvaka (8 klubova)';
@@ -736,6 +748,7 @@ class LeaguePage extends Component
         $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive || $this->regionalArchive;
         $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);
         $hasArchive = match ($this->slug) {
+            'prva-liga-srbija' => $archiveRows->count() === 10,
             'superliga-srbija' => $archiveRows->count() === 8,
             'snl' => Fixture::where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON)->exists(),
             'premijer-liga-bih', 'la-liga' => $archiveRows->exists(),
@@ -765,6 +778,7 @@ class LeaguePage extends Component
             $archiveType = $this->slug === 'snl' ? 'Rezultati' : 'Tablica';
             $metaTitle = "{$leagueName} {$archiveType}{$seasonTitle} — Arhiva | rezultati.net";
             $metaDescription = match ($this->slug) {
+                'prva-liga-srbija' => "{$subject} — dostupni arhivski poredak deset klubova i rezultati.",
                 'superliga-srbija' => "{$subject} — konačni poredak osam klubova u skupini za prvaka.",
                 'snl' => "{$subject} — arhiva odigranih utakmica i rezultata.",
                 default => "{$subject} — konačna tablica, poredak klubova i bodovi na kraju sezone.",

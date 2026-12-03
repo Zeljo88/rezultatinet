@@ -45,9 +45,9 @@
                             <th scope="row" class="px-2 text-left font-semibold text-white">
                                 @if($row->team?->logo_url)<img class="club-crest" src="{{ $row->team->logo_url }}" alt="" loading="lazy" onerror="this.hidden=true">@endif
                                 @if($row->team?->slug && $row->team?->name)
-                                    <a href="{{ route('team.page', ['slug' => $row->team->slug]) }}" class="hover:text-[#CCFF00]">{{ $row->team->name }}</a>
+                                    <a href="{{ route('team.page', ['slug' => $row->team->slug]) }}" class="hover:text-[#CCFF00]">{{ \App\Support\CompetitionNames::team($row->team, $league, $row->season) }}</a>
                                 @else
-                                    {{ $row->team?->name ?: 'Nepoznat klub' }}
+                                    {{ \App\Support\CompetitionNames::team($row->team, $league, $row->season) ?: 'Nepoznat klub' }}
                                 @endif
                             </th>
                             <td class="px-2">{{ $row->played ?? '–' }}</td>

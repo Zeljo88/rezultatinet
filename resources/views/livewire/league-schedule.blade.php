@@ -10,7 +10,7 @@
         @elseif($archive)
             Arhiva · Posljednji dostupni rezultati za sezonu {{ $season }}.
         @elseif(!$resultsOnly)
-            Lokalno vrijeme u {{ $slug === 'premijer-liga-bih' ? 'Sarajevu' : 'Zagrebu' }}.
+            Lokalno vrijeme u {{ match ($slug) { 'premijer-liga-bih' => 'Sarajevu', 'prva-liga-srbija', 'superliga-srbija' => 'Beogradu', 'snl' => 'Ljubljani', default => 'Zagrebu' } }}.
         @endif
     </p>
 

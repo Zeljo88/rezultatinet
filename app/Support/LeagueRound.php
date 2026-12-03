@@ -14,6 +14,7 @@ final class LeagueRound
         'premijer-liga-bih' => 'Europe/Sarajevo',
         'snl' => 'Europe/Ljubljana',
         'superliga-srbija' => 'Europe/Belgrade',
+        'prva-liga-srbija' => 'Europe/Belgrade',
     ];
 
     public static function forPage(string $slug, League $league, ?int $season): ?array
@@ -72,10 +73,10 @@ final class LeagueRound
         $rearranged = $fixtures->filter(fn (Fixture $fixture) => $includeEarlier && self::number($fixture) < $round
             && (in_array($fixture->status_short, self::LIVE, true)
                 || ($fixture->status_short === 'NS' && ! FootballFixtureStatus::isOverdue('NS', $fixture->kick_off, $now)))
-            && (! $lastKickoff || $fixture->kick_off->lte($lastKickoff)))->loadMissing(['homeTeam', 'awayTeam', 'score']);
+            && ((int) $league->api_league_id === 287 || ! $lastKickoff || $fixture->kick_off->lte($lastKickoff)))->loadMissing(['homeTeam', 'awayTeam', 'score']);
         $paths = MatchRoute::pathsFor($matches->concat($rearranged));
         $hnl = (int) $league->api_league_id === 210;
-        $row = fn (Fixture $fixture) => self::row($fixture,
+        $row = fn (Fixture $fixture) => self::row($league, $fixture,
             $hnl && $fixture->status_short === 'NS' ? route('match.detail', $fixture->id, false) : $paths[$fixture->id],
             $now, $zone ?? ($hnl ? MatchTime::ZONE : 'Europe/Sarajevo'));
 
@@ -98,7 +99,7 @@ final class LeagueRound
         return preg_match('/\ARegular Season - ([1-9]\d*)\z/', $fixture->round ?? '', $match) ? (int) $match[1] : 0;
     }
 
-    private static function row(Fixture $fixture, string $path, CarbonInterface $now, string $zone): array
+    private static function row(League $league, Fixture $fixture, string $path, CarbonInterface $now, string $zone): array
     {
         $status = $fixture->status_short;
         $live = in_array($status, self::LIVE, true);
@@ -114,8 +115,8 @@ final class LeagueRound
             'kick_off' => MatchTime::local($fixture->kick_off)->setTimezone($zone),
             'round' => self::number($fixture),
             'show_kickoff' => $finished || $live || $status === 'NS',
-            'home' => $fixture->homeTeam?->name,
-            'away' => $fixture->awayTeam?->name,
+            'home' => CompetitionNames::side($fixture, 'home', $league),
+            'away' => CompetitionNames::side($fixture, 'away', $league),
             'score' => ($finished || $live) && $home !== null && $away !== null ? "{$home}–{$away}" : null,
             'status' => match (true) {
                 $live => 'U tijeku',

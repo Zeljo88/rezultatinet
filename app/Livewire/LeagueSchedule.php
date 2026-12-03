@@ -1,6 +1,8 @@
 <?php
 namespace App\Livewire;
 
+use App\Support\CompetitionNames;
+
 use App\Models\Fixture;
 use App\Models\League;
 use App\Support\LeagueRound;
@@ -64,9 +66,9 @@ class LeagueSchedule extends Component
                 'status_short'   => $f->status_short,
                 'elapsed_minute' => $f->elapsed_minute,
                 'kick_off'       => $f->kick_off,
-                'home_team_name' => $f->homeTeam?->name ?? 'N/A',
+                'home_team_name' => CompetitionNames::side($f, 'home', $this->league) ?? 'N/A',
                 'home_team_logo' => $f->homeTeam?->logo_url,
-                'away_team_name' => $f->awayTeam?->name ?? 'N/A',
+                'away_team_name' => CompetitionNames::side($f, 'away', $this->league) ?? 'N/A',
                 'away_team_logo' => $f->awayTeam?->logo_url,
                 'home_team_slug' => $f->homeTeam?->slug,
                 'away_team_slug' => $f->awayTeam?->slug,

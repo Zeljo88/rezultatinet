@@ -58,7 +58,7 @@
     {{-- Share buttons --}}
     <div class="flex items-center justify-center gap-3 mt-4 mb-2">
         @php
-            $matchTitle = $fixture->homeTeam->name . ' ' . ($hasScore ? $scoreHome . ' - ' . $scoreAway : 'vs') . ' ' . $fixture->awayTeam->name;
+            $matchTitle = \App\Support\CompetitionNames::side($fixture, 'home') . ' ' . ($hasScore ? $scoreHome . ' - ' . $scoreAway : 'vs') . ' ' . \App\Support\CompetitionNames::side($fixture, 'away');
             $matchUrl = urlencode($canonicalUrl);
             $matchText = urlencode($matchTitle . ' | rezultati.net');
         @endphp
@@ -177,14 +177,14 @@
         {{-- Team headers with formations --}}
         <div class="flex justify-between items-center mb-3 px-1">
             <div class="text-left">
-                <p class="text-xs font-bold text-[#CCFF00] truncate max-w-[120px]">{{ $fixture->homeTeam->name }}</p>
+                <p class="text-xs font-bold text-[#CCFF00] truncate max-w-[120px]">{{ \App\Support\CompetitionNames::side($fixture, 'home') }}</p>
                 @if($homeLineup?->formation)
                     <p class="text-xs text-gray-500">{{ $homeLineup->formation }}</p>
                 @endif
             </div>
             <span class="text-xs text-gray-600">vs</span>
             <div class="text-right">
-                <p class="text-xs font-bold text-white truncate max-w-[120px]">{{ $fixture->awayTeam->name }}</p>
+                <p class="text-xs font-bold text-white truncate max-w-[120px]">{{ \App\Support\CompetitionNames::side($fixture, 'away') }}</p>
                 @if($awayLineup?->formation)
                     <p class="text-xs text-gray-500">{{ $awayLineup->formation }}</p>
                 @endif
@@ -288,7 +288,7 @@
             {{-- Home team --}}
             <div>
                 <p class="text-xs text-[#CCFF00] font-bold mb-3 truncate">
-                    {{ $fixture->homeTeam->name }}
+                    {{ \App\Support\CompetitionNames::side($fixture, 'home') }}
                     @if($homeLineup?->formation) <span class="text-gray-500">({{ $homeLineup->formation }})</span> @endif
                 </p>
                 @if($homeLineup)
@@ -313,7 +313,7 @@
             {{-- Away team --}}
             <div>
                 <p class="text-xs text-white font-bold mb-3 truncate">
-                    {{ $fixture->awayTeam->name }}
+                    {{ \App\Support\CompetitionNames::side($fixture, 'away') }}
                     @if($awayLineup?->formation) <span class="text-gray-500">({{ $awayLineup->formation }})</span> @endif
                 </p>
                 @if($awayLineup)
@@ -378,7 +378,7 @@
     @if($activeTab === 'h2h')
         <div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-4 mb-4">
             <h3 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">
-                Medusobni susreti — {{ $fixture->homeTeam->name }} vs {{ $fixture->awayTeam->name }}
+                Medusobni susreti — {{ \App\Support\CompetitionNames::side($fixture, 'home') }} vs {{ \App\Support\CompetitionNames::side($fixture, 'away') }}
             </h3>
             @if(empty($h2h))
                 <p class="text-gray-500 text-sm text-center py-4">Nema podataka o ranijim susretima.</p>
@@ -419,7 +419,7 @@
                 <div class="mt-4 flex justify-around text-center border-t border-[#2a2a2a] pt-4">
                     <div>
                         <div class="text-2xl font-black text-[#CCFF00]">{{ $homeWins }}</div>
-                        <div class="text-xs text-gray-500 mt-1">{{ $fixture->homeTeam->name }}</div>
+                        <div class="text-xs text-gray-500 mt-1">{{ \App\Support\CompetitionNames::side($fixture, 'home') }}</div>
                     </div>
                     <div>
                         <div class="text-2xl font-black text-gray-400">{{ $draws }}</div>
@@ -427,7 +427,7 @@
                     </div>
                     <div>
                         <div class="text-2xl font-black text-[#CCFF00]">{{ $awayWins }}</div>
-                        <div class="text-xs text-gray-500 mt-1">{{ $fixture->awayTeam->name }}</div>
+                        <div class="text-xs text-gray-500 mt-1">{{ \App\Support\CompetitionNames::side($fixture, 'away') }}</div>
                     </div>
                 </div>
             @endif
