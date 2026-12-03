@@ -118,6 +118,7 @@
                 $statuses = collect($rows)->pluck('filter_key')->filter()->unique()->values();
                 $ids = array_map('intval', array_column($rows, 'id'));
                 $leagueSlug = $rows[0]['league_slug'] ?? null;
+                $showHnlScorers = $leagueSlug === 'hnl' && \App\Support\LeagueScorerData::hnlAvailable();
                 $parts = explode(' — ', $leagueName, 2);
                 $country = count($parts) === 2 ? $parts[0] : '';
                 $country = match ($country) {
@@ -142,8 +143,13 @@
                         <span class="score-chevron" x-show="activeFilter === 'sve'" x-text="open ? '▾' : '▸'" aria-hidden="true"></span>
                     </button>
                     @if($leagueSlug && in_array($leagueSlug, \App\Support\SitemapLeaguePolicy::SLUGS, true))
-                        <a class="score-table" href="/liga/{{ $leagueSlug }}">Tablica</a>
-                        <a class="score-table" href="/liga/{{ $leagueSlug }}/raspored">Raspored</a>
+                        <nav class="score-league-links{{ $showHnlScorers ? ' has-scorers' : '' }}" aria-label="{{ $name }}">
+                            <a class="score-table" href="/liga/{{ $leagueSlug }}">Tablica</a>
+                            <a class="score-table" href="/liga/{{ $leagueSlug }}/raspored">Raspored</a>
+                            @if($showHnlScorers)
+                                <a class="score-table" href="/liga/hnl/strijelci">Strijelci HNL-a</a>
+                            @endif
+                        </nav>
                     @endif
                 </header>
                 <div x-show="open || activeFilter !== 'sve'">

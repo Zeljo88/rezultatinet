@@ -7,6 +7,15 @@ use App\Models\PlayerStat;
 
 final class LeagueScorerData
 {
+    public static function hnlAvailable(): bool
+    {
+        return once(function (): bool {
+            $league = League::where('api_league_id', LeagueRoute::id('hnl'))->first();
+
+            return $league && self::available('hnl', $league);
+        });
+    }
+
     public static function league(string $slug): League
     {
         abort_unless(LeagueRoute::hasSchedule($slug), 404);

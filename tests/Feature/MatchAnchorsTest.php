@@ -177,6 +177,26 @@ class MatchAnchorsTest extends MatchTimeUiTest
         $this->assertSame($ids, array_values(array_unique($ids)));
     }
 
+    public function test_home_links_to_verified_hnl_scorers_with_and_without_a_match_today(): void
+    {
+        Carbon::setTestNow('2026-12-03 12:00:00 UTC');
+        DB::table('leagues')->where('id', 1)->update(['api_league_id' => 210, 'name' => 'HNL']);
+        foreach (['2026-11-29 12:00:00' => 'FT', '2026-12-03 17:00:00' => 'NS'] as $date => $status) {
+            DB::table('fixtures')->insert(['api_fixture_id' => $status === 'FT' ? 90001 : 90002,
+                'league_id' => 1, 'season' => 2026, 'home_team_id' => 1506,
+                'away_team_id' => 1507, 'kick_off' => $date, 'status_short' => $status]);
+        }
+        $link = '//a[@href="/liga/hnl/strijelci" and normalize-space(.)="Strijelci HNL-a"]';
+        $today = $this->xpath($this->get('/')->assertOk()->getContent());
+        $this->assertCount(1, $today->query('//main//header'.$link));
+        Carbon::setTestNow('2026-12-04 12:00:00 UTC');
+        Livewire::flushState();
+        $offDay = $this->xpath($this->get('/')->assertOk()->getContent());
+        $this->assertCount(0, $offDay->query('//main//header'.$link));
+        $this->assertCount(1, $offDay->query('//aside'.$link));
+        $this->assertGreaterThanOrEqual(1, $offDay->query('//nav'.$link)->length);
+    }
+
     public function test_anchor_initial_routes_all_statuses_and_canonical_destinations(): void
     {
         $this->inventory();

@@ -52,6 +52,12 @@
 .score-calendar-icon::before { content: ''; position: absolute; left: 0; right: 0; top: .22rem; border-top: 1px solid; }
 .score-league { margin-bottom: .65rem; overflow: clip; }
 .score-league-head { display: flex; align-items: center; gap: .6rem; padding: 0 .85rem; background: #242925; }
+.score-league-links { display: flex; align-items: center; gap: .6rem; }
+@media (max-width: 639px) {
+    .score-league-head:has(.has-scorers) { flex-wrap: wrap; row-gap: 0; }
+    .score-league-links.has-scorers { flex-basis: 100%; justify-content: space-between; }
+    .score-league-links.has-scorers a { padding: .65rem 0; }
+}
 .score-league-toggle { display: flex; align-items: center; flex: 1; min-width: 0; gap: .55rem; min-height: 44px; padding: .3rem 0; text-align: left; cursor: pointer; }
 .score-league-toggle:disabled { cursor: default; }
 .score-league-toggle img { width: 22px; height: 22px; object-fit: contain; }
