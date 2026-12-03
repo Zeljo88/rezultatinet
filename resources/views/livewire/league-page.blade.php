@@ -169,7 +169,7 @@
             <p class="text-gray-400 text-sm">{{ $seoDescription }}</p>
         </div>
     @else
-    @include('livewire.partials.league-header', ['pageName' => 'Tablica', 'heading' => $tableDisplay['title'] ?? $regionalLeague['title'] ?? $league->name])
+    @include('livewire.partials.league-header', ['pageName' => 'Tablica', 'heading' => $tableDisplay['title'] ?? \App\Support\LeagueRoute::title($slug, $league->name)])
     @if(isset($seasonStandings))
         @include('livewire.season-standings')
     @else
@@ -263,7 +263,7 @@
         {{-- Recent results with canonical match and team links --}}
         @if(!empty($seoRecent))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
-            <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">Nedavni rezultati — {{ $regionalLeague['title'] ?? $league->name }}</h2>
+            <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">Nedavni rezultati — {{ \App\Support\LeagueRoute::title($slug, $league->name) }}</h2>
             <ul class="divide-y divide-[#2a2a2a]">
                 @foreach($seoRecent as $f)
                 <li class="px-4 py-3 text-sm">
@@ -299,7 +299,7 @@
         @if(!empty($seoUpcoming) || (!empty($regionalLeague) && empty($regionalArchive) && empty($leagueRound['hasPending'])))
         <section class="bg-[#111] border border-[#2a2a2a] rounded-xl overflow-hidden">
             <h2 class="text-lg font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
-                Naredne utakmice — {{ $regionalLeague['title'] ?? $league->name }}
+                Naredne utakmice — {{ \App\Support\LeagueRoute::title($slug, $league->name) }}
             </h2>
             @if(empty($seoUpcoming))
                 <p class="px-4 py-3 text-sm text-gray-400">Trenutačno nemamo potvrđene termine sljedećih utakmica.</p>

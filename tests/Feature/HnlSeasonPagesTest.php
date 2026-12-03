@@ -76,6 +76,21 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_result_sitemap_matches_rendered_season_and_omits_empty_pages(): void
+    {
+        $path = '/liga/hnl/raspored?prikaz=rezultati';
+        $this->fixture(2025, '2026-05-01 12:00:00', 'FT');
+        $this->fixture(2026, '2026-11-29 12:00:00', 'NS');
+        $this->get($path)->assertOk()->assertSee('noindex, follow');
+        $this->get('/sitemap-leagues.xml')->assertOk()->assertDontSee($path, false);
+        $this->fixture(2026, '2026-11-28 12:00:00', 'PEN');
+        $this->get($path)->assertOk()->assertSee('<h1>SuperSport HNL Rezultati 2026/27</h1>', false)
+            ->assertDontSee('noindex, follow');
+        $xml = $this->get('/sitemap-leagues.xml')->assertOk()->assertDontSee('stranica=')->getContent();
+        $this->assertSame(1, substr_count($xml, $path));
+        Http::assertNothingSent();
+    }
+
     public function test_unstarted_season_suppresses_archived_and_future_records(): void
     {
         $this->fixture(2025, '2026-05-01 12:00:00', 'FT');
@@ -175,6 +190,15 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
 
         Livewire::flushState();
         $this->get('/liga/hnl')->assertOk()->assertSee('?sezona=2025#tablica-2025-26', false);
+        $this->fixture(2026, '2026-11-30 18:00:00', 'NS');
+        $archive = $this->get('/liga/hnl?sezona=2025')->assertOk()
+            ->assertSee('<h1>SuperSport HNL Tablica 2025/26</h1>', false)
+            ->assertSee('name="description" content="SuperSport HNL 2025/26', false)
+            ->assertDontSee('SportsEvent')->getContent();
+        $json = $this->xpath($archive)->evaluate('string(//script[@type="application/ld+json" and contains(., "BreadcrumbList")])');
+        $crumb = json_decode($json, true, 512, JSON_THROW_ON_ERROR)['itemListElement'][2];
+        $this->assertSame('Arhiva 2025/26', $crumb['name']);
+        $this->assertSame(url('/liga/hnl?sezona=2025'), $crumb['item']);
         DB::table('fixture_scores')->where('away_fulltime', 1)->delete();
         Livewire::flushState();
         $this->get('/liga/hnl?poredak=gosti')->assertOk()->assertSee('dok se rezultati ne usklade s ukupnom tablicom');

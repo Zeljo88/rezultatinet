@@ -2,14 +2,9 @@
     $hub = '/liga/'.$slug;
     $hasHub = \App\Support\LeagueRoute::hasHub($slug);
     $hasSchedule = \App\Support\LeagueRoute::hasSchedule($slug);
-    $title = match ($slug) {
-        'hnl' => 'SuperSport HNL', 'premijer-liga-bih' => 'Premijer liga BiH',
-        'superliga-srbija' => 'Super liga Srbije', 'prva-liga-srbija' => 'Prva liga Srbije',
-        'first-nl-hrvatska' => 'Prva NL', 'hnl-2' => 'Druga NL', 'prva-liga-fbih' => 'Prva liga FBiH',
-        'prva-liga-rs' => 'Prva liga RS', 'champions-liga' => 'Liga prvaka',
-        'europa-liga' => 'Europska liga', 'konferencijska-liga' => 'Konferencijska liga',
-        default => $heading,
-    };
+    $title = \App\Support\LeagueRoute::title($slug, $heading);
+    $seasonText = $displaySeason === \App\Support\LeagueSeason::FALLBACK ? '' : ' '.$displaySeason;
+    $pageSuffix = ($resultsPage ?? 1) > 1 ? ' · Stranica '.$resultsPage : '';
     $countryLabel = match ($league->country) {
         'Croatia' => 'Hrvatska', 'Bosnia', 'Bosnia and Herzegovina' => 'Bosna i Hercegovina',
         'Serbia' => 'Srbija', 'Slovenia' => 'Slovenija', 'Macedonia' => 'Sjeverna Makedonija',
@@ -37,18 +32,16 @@
         @endif
         <div class="league-name">
             <div class="league-country"><a href="/nogomet">Nogomet</a> <span aria-hidden="true">/</span> {{ $countryLabel }}</div>
-            <h1 aria-label="{{ trim($title.' '.$pageName.' '.($displaySeason === \App\Support\LeagueSeason::FALLBACK ? '' : $displaySeason)) }}">{{ $title }}</h1>
+            <h1>{{ $title }} {{ $headingType ?? $pageName }}{{ $seasonText }}{{ $pageSuffix }}</h1>
         </div>
         @if(!empty($archiveLink))
             <details class="league-seasons" x-data @click.outside="$el.open = false" @keydown.escape="$el.open = false; $el.querySelector('summary').focus()">
-                <summary aria-label="Odabir sezone, {{ $displaySeason }}">{{ $displaySeason }}</summary>
+                <summary aria-label="Odabir sezone, {{ $displaySeason }}">Sezone</summary>
                 <nav aria-label="Odabir sezone">
                     <a href="{{ $currentLink }}" @if(!$inArchive) aria-current="true" @endif>{{ $currentLabel }}</a>
                     <a href="{{ $archiveLink }}" @if($inArchive) aria-current="true" @endif>{{ $archiveText }}</a>
                 </nav>
             </details>
-        @elseif($displaySeason !== \App\Support\LeagueSeason::FALLBACK)
-            <span class="league-season">{{ $displaySeason }}</span>
         @endif
     </div>
     <nav class="league-links" aria-label="Sadržaj lige"

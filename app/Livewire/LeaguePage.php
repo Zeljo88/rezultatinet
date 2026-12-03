@@ -659,12 +659,11 @@ class LeaguePage extends Component
         });
     }
 
-    protected function buildSchemaBlocks(): array
+    protected function buildSchemaBlocks(?string $archiveUrl): array
     {
         $blocks = [];
-        $leagueName = LeagueRoute::regional($this->slug)['title'] ?? $this->league->name;
+        $leagueName = LeagueRoute::title($this->slug, $this->league->name);
         $slug = $this->slug;
-        $season = $this->league->current_season ?? date('Y');
         $leagueUrl = "https://rezultati.net/liga/{$slug}";
 
         // BreadcrumbList schema
@@ -676,6 +675,14 @@ class LeaguePage extends Component
                 ['@type' => 'ListItem', 'position' => 2, 'name' => $leagueName, 'item' => $leagueUrl],
             ],
         ];
+        if ($archiveUrl) {
+            $breadcrumb['itemListElement'][] = [
+                '@type' => 'ListItem', 'position' => 3, 'name' => 'Arhiva '.LeagueSeason::format(self::TABLE_ARCHIVE_SEASON),
+                'item' => $archiveUrl,
+            ];
+
+            return [json_encode($breadcrumb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+        }
         $blocks[] = json_encode($breadcrumb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 
         // SportsEvent schema for today's scheduled fixtures
@@ -722,7 +729,7 @@ class LeaguePage extends Component
             $tableDisplay['source'] = 'https://fss.rs/takmicenje/mozzart-bet-super-liga-srbije-25-26-play-off/?script=lat';
             $tableDisplay['archiveLabel'] = 'Konačni poredak skupine za prvaka (8 klubova)';
         }
-        $leagueName = $regional['title'] ?? $this->league->name;
+        $leagueName = LeagueRoute::title($this->slug, $this->league->name);
         $season = $this->seasonLabel();
         $leagueRound = $this->regionalArchive ? null : LeagueRound::forPage($this->slug, $this->league, $this->usesFixtureSeason() ? $this->fixtureSeasonStart() : null);
         $excluded = $leagueRound['ids'] ?? [];
@@ -737,39 +744,43 @@ class LeaguePage extends Component
         };
         $tableArchiveUrl = $hasArchive
             ? route('league.page', ['slug' => $this->slug, 'sezona' => self::TABLE_ARCHIVE_SEASON]) : null;
-        $headingSeason = $this->premierLeagueArchive && $hasArchive ? LeagueSeason::format(self::TABLE_ARCHIVE_SEASON) : $season;
-
+        $archiveUrl = ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : ($showTableArchive ? $tableArchiveUrl : null);
+        $seasonStandings = $tableDisplay ? $this->seasonStandings() : null;
+        $rows = $hnlTable['rows'] ?? $seasonStandings ?? $this->standings;
+        $hasRows = count($rows) > 0;
         $standingsLabel = $season;
-        if (!$this->isHnl() && !$tableDisplay && \App\Support\LeagueRoute::hasSchedule($this->slug)) {
-            $standingsLabel = LeagueSeason::format($this->standings[0]['season'] ?? null);
+        if ($archiveUrl) {
+            $standingsLabel = LeagueSeason::format(self::TABLE_ARCHIVE_SEASON);
+        } elseif ($hasRows && !$this->isHnl() && LeagueRoute::hasSchedule($this->slug)) {
+            $standingsLabel = LeagueSeason::format($seasonStandings?->first()->season ?? $this->standings[0]['season'] ?? null);
+        } elseif (!$hasRows && !$tableDisplay && !$this->isHnl()) {
+            $standingsLabel = LeagueSeason::FALLBACK;
         }
+
         $seasonTitle = $standingsLabel === LeagueSeason::FALLBACK ? '' : " {$standingsLabel}";
-        $metaTitleOverrides = [
-            'premijer-liga-bih' => "Premijer liga BiH{$seasonTitle} — Rezultati Uživo, Tablica i Poredak | rezultati.net",
-        ];
-        $metaDescOverrides = [
-            'premijer-liga-bih' => "Premijer liga BiH{$seasonTitle} — pratite live rezultate, tablicu, poredak i raspored na rezultati.net.",
-        ];
-        $metaTitle = $metaTitleOverrides[$this->slug] ?? "{$leagueName} Tablica{$seasonTitle} — Poredak i Rezultati | rezultati.net";
-        if ($hnlTable['archive'] ?? false) {
-            $metaTitle = "HNL Tablica {$hnlTable['archiveLabel']} — Konačni poredak | rezultati.net";
-        }
-        if ($showTableArchive && $tableArchiveUrl) {
-            $metaTitle = "{$tableDisplay['title']} 2025/26 — Konačna tablica | rezultati.net";
-        }
-        if ($this->regionalArchive) {
-            $metaTitle = "{$leagueName} 2025/26 — Arhiva rezultata | rezultati.net";
-        }
-        $metaDescription = $metaDescOverrides[$this->slug] ?? "Pratite aktuelnu tablicu {$leagueName}{$seasonTitle}. Live rezultati, poredak i raspored na rezultati.net.";
-        if ($this->premierLeagueArchive && $hasArchive) {
-            $metaDescription = "Konačni poredak klubova Premier lige za sezonu {$headingSeason}.";
+        $subject = "{$leagueName}{$seasonTitle}";
+        $metaTitle = "{$leagueName} Tablica{$seasonTitle} — Poredak i rezultati | rezultati.net";
+        $metaDescription = "{$subject} — poredak klubova, odigrane utakmice, gol-razlika i bodovi. Pogledajte rezultate i raspored utakmica.";
+        if ($archiveUrl) {
+            $archiveType = $this->slug === 'snl' ? 'Rezultati' : 'Tablica';
+            $metaTitle = "{$leagueName} {$archiveType}{$seasonTitle} — Arhiva | rezultati.net";
+            $metaDescription = match ($this->slug) {
+                'superliga-srbija' => "{$subject} — konačni poredak osam klubova u skupini za prvaka.",
+                'snl' => "{$subject} — arhiva odigranih utakmica i rezultata.",
+                default => "{$subject} — konačna tablica, poredak klubova i bodovi na kraju sezone.",
+            };
+        } elseif (!$hasRows) {
+            $metaTitle = "{$subject} — Utakmice i dostupnost tablice | rezultati.net";
+            $metaDescription = "{$subject} — tablica trenutačno nije dostupna. Provjerite dostupne rezultate i termine utakmica.";
+        } elseif ($standingsLabel !== $season || $season === LeagueSeason::FALLBACK) {
+            $metaDescription = "{$subject} — posljednja dostupna tablica s poretkom i bodovima klubova. Provjerite i rezultate te raspored utakmica.";
         }
         $ogImage = $this->league->logo_url ?: null;
 
         $data = [
             'tableDisplay'     => $tableDisplay,
             'regionalLeague'   => $regional,
-            'seasonStandings'  => $tableDisplay ? $this->seasonStandings() : null,
+            'seasonStandings'  => $seasonStandings,
             'hnlFreshness'     => $this->isHnl() ? $this->hnlFreshness() : null,
             'hnlTable'         => $hnlTable,
             'leagueRound'      => $leagueRound,
@@ -777,9 +788,10 @@ class LeaguePage extends Component
             'showTableArchive' => $showTableArchive,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
-            'headingSeason'    => $headingSeason,
+            'headingSeason'    => $standingsLabel,
             'standingsLabel'   => $standingsLabel,
-            'seoDescription'   => $this->getSeoDescription(),
+            'headingType'      => ($archiveUrl && $this->slug === 'snl') ? 'Arhiva rezultata' : 'Tablica',
+            'seoDescription'   => $metaDescription,
             'seoUpcoming'      => $this->regionalArchive ? [] : $this->getUpcomingFixtures($excluded),
             'seoRecent'        => $this->getRecentFixtures($excluded),
             'seoTopScorers'    => $this->isHnl() || $regional ? [] : $this->getTopScorers(),
@@ -797,8 +809,8 @@ class LeaguePage extends Component
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'ogImage'         => $ogImage,
-            'canonicalUrl'    => ($hnlTable['archive'] ?? false) ? $hnlTable['archiveUrl'] : ($showTableArchive ? $tableArchiveUrl : null),
-            'schemaBlocks'    => $this->buildSchemaBlocks(),
+            'canonicalUrl'    => $archiveUrl,
+            'schemaBlocks'    => $this->buildSchemaBlocks($archiveUrl),
         ]);
     }
 }

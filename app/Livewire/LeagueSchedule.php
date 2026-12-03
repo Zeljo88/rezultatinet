@@ -18,8 +18,6 @@ use Livewire\Attributes\Layout;
 #[Layout('layouts.app')]
 class LeagueSchedule extends Component
 {
-    private const RESULT_STATUSES = ['FT', 'AET', 'PEN'];
-
     public string $slug = '';
     public ?League $league = null;
     public array $upcomingFixtures = [];
@@ -53,7 +51,7 @@ class LeagueSchedule extends Component
         $liveStatuses = ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'];
 
         $mapFixture = function ($f) use ($liveStatuses) {
-            $isFT   = in_array($f->status_short, self::RESULT_STATUSES);
+            $isFT   = in_array($f->status_short, LeagueSeason::RESULTS);
             $isLive = in_array($f->status_short, $liveStatuses);
             $isHT   = $f->status_short === 'HT';
 
@@ -91,7 +89,7 @@ class LeagueSchedule extends Component
             ->get();
 
         $finished = $fixtures
-            ->whereIn('status_short', self::RESULT_STATUSES)
+            ->whereIn('status_short', LeagueSeason::RESULTS)
             ->where('kick_off', '<=', $now)
             ->orderByDesc('kick_off')->orderByDesc('id');
         if ($this->resultsOnly) {
@@ -118,7 +116,7 @@ class LeagueSchedule extends Component
     private function latestResult(CarbonInterface $now): ?Fixture
     {
         return Fixture::where('league_id', $this->league->id)
-            ->whereBetween('season', [1000, 9998])->whereIn('status_short', self::RESULT_STATUSES)
+            ->whereBetween('season', [1000, 9998])->whereIn('status_short', LeagueSeason::RESULTS)
             ->where('kick_off', '<=', $now)->orderByDesc('season')->orderByDesc('kick_off')
             ->first(['season', 'kick_off']);
     }
@@ -145,9 +143,8 @@ class LeagueSchedule extends Component
 
     public function render()
     {
-        $isBih = $this->slug === 'premijer-liga-bih';
         $regional = LeagueRoute::regional($this->slug);
-        $recentSeasonOnly = $isBih || $this->slug === 'hnl' || $regional !== null;
+        $recentSeasonOnly = LeagueSeason::requiresRecentFixtures($this->slug);
         $now = now();
         $latestResult = $recentSeasonOnly ? null : $this->latestResult($now);
         $fixtureSeason = $recentSeasonOnly ? LeagueSeason::recentStart($this->league) : $latestResult?->season;
@@ -156,7 +153,7 @@ class LeagueSchedule extends Component
         $leagueRound = $this->resultsOnly ? null : LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
         $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, $leagueRound['ids'] ?? []);
 
-        $leagueName   = $regional['title'] ?? ($isBih ? 'Premijer liga BiH' : $this->league->name);
+        $leagueName   = LeagueRoute::title($this->slug, $this->league->name);
         $season = LeagueSeason::format($fixtureSeason);
         $metaTitle = match (true) {
             $fixtureSeason === null => "{$leagueName} Raspored — Dostupnost podataka | rezultati.net",
@@ -172,7 +169,9 @@ class LeagueSchedule extends Component
         if ($this->resultsOnly) {
             $suffix = $this->resultsPage > 1 ? ' · Stranica '.$this->resultsPage : '';
             $metaTitle = "{$leagueName} Rezultati {$season}{$suffix} | rezultati.net";
-            $metaDescription = "Odigrane utakmice i rezultati za {$leagueName}, {$season}.";
+            $metaDescription = empty($this->recentFixtures)
+                ? "{$leagueName} — trenutačno nema dostupnih rezultata."
+                : ($archive ? 'Arhiva' : 'Rezultati')." · {$leagueName} {$season}{$suffix}. Odigrane utakmice, datumi i rezultati po klubovima.";
             $canonicalUrl .= '?prikaz=rezultati'.($this->resultsPage > 1 ? '&stranica='.$this->resultsPage : '');
         }
 
@@ -186,9 +185,10 @@ class LeagueSchedule extends Component
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
+            'robots'          => $this->resultsOnly && empty($this->recentFixtures) ? 'noindex, follow' : 'index, follow',
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
-            'schemaBlocks'    => $this->buildSchemaBlocks($regional ? $leagueName : $this->league->name, $canonicalUrl),
+            'schemaBlocks'    => $this->buildSchemaBlocks($leagueName, $canonicalUrl),
         ]);
     }
 }

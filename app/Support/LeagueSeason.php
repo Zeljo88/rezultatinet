@@ -9,6 +9,12 @@ class LeagueSeason
 {
     public const FALLBACK = 'Aktuelna sezona';
     public const RECENT_DAYS = 45;
+    public const RESULTS = ['FT', 'AET', 'PEN'];
+
+    public static function requiresRecentFixtures(string $slug): bool
+    {
+        return in_array($slug, ['hnl', 'premijer-liga-bih'], true) || LeagueRoute::regional($slug) !== null;
+    }
 
     /** A future fixture alone cannot identify the season currently being played. */
     public static function recentStart(League $league): ?int

@@ -80,17 +80,17 @@ class LeagueScorers extends Component
     public function render()
     {
         $regional = LeagueRoute::regional($this->slug);
-        $leagueName  = $regional['title'] ?? $this->league->name;
+        $leagueName  = LeagueRoute::title($this->slug, $this->league->name);
         $start       = LeagueScorerData::season($this->slug, $this->league);
         $season      = LeagueSeason::format($start);
         $hnlTable    = $this->slug === 'hnl' ? LeagueScorerData::verifiedHnl($start) : null;
         $metaTitle   = "{$leagueName} {$season} Strijelci — Lista Strijelaca | rezultati.net";
-        $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi, asistencije i statistike svih igrača na rezultati.net.";
+        $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi i poredak strijelaca na rezultati.net.";
         if ($hnlTable) {
             $metaDescription = "Strijelci HNL-a {$season}. Golovi i klubovi nakon utakmica odigranih do {$hnlTable['through']}";
         } elseif ($this->slug === 'hnl') {
             $metaDescription = "HNL {$season} — dostupnost podataka o strijelcima i službena lista.";
-        } elseif ($regional && !$this->scorers) {
+        } elseif (!$this->scorers) {
             $metaDescription = "{$leagueName} {$season} — dostupnost podataka o strijelcima.";
         }
         $canonicalUrl = url("/liga/{$this->slug}/strijelci");
@@ -103,6 +103,7 @@ class LeagueScorers extends Component
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
+            'robots'          => $hnlTable || $this->scorers ? 'index, follow' : 'noindex, follow',
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
             'schemaBlocks'    => $this->buildSchemaBlocks($leagueName),
