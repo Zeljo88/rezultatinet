@@ -36,10 +36,7 @@ final class ScorerBoards
     {
         $leagues = [];
         foreach (self::leagues() as $slug => $league) {
-            $verified = $slug === 'hnl' && LeagueScorerData::season($slug, $league) === $year
-                ? LeagueScorerData::verifiedHnl($year) : null;
             $boards = array_filter([
-                'verified' => $verified,
                 'goals' => self::read($slug, $year),
                 'assists' => self::read($slug, $year, 'assists'),
             ]);

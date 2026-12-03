@@ -135,10 +135,8 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         $this->travelTo(Carbon::parse('2026-12-03 15:15 UTC'));
         $this->get('/strijelci')->assertOk()->assertSee('noindex, follow')->assertDontSee('06:00');
         $this->fixture(2026, '2026-11-29 17:00:00', 'FT');
-        $page = $this->get('/strijelci')->assertOk()->assertSee('Nogometni strijelci 2026/27')
-            ->assertSee('01.12.2026.')->assertSee('29.11.2026.')->assertSee('/liga/hnl/strijelci')
-            ->assertDontSee('prikaz=assists')->assertDontSee('liga=premier-league');
-        $this->assertCount(91, $this->xpath($page->getContent())->query('//main//tbody/tr'));
+        $this->get('/strijelci')->assertSee('noindex, follow')->assertDontSee('Dion Drena Beljo');
+        $this->get('/sitemap-leagues.xml')->assertDontSee('/liga/hnl/strijelci');
         DB::table('leagues')->insert(['id' => 806, 'api_league_id' => 39, 'name' => 'Premier League', 'current_season' => 2025]);
         $quota = $this->mock(\App\Contracts\ApiFootballQuotaStore::class);
         $quota->shouldReceive('reserve')->with('scorers', 'SyncTopScorers')->andReturn(['allowed' => true]);
@@ -156,11 +154,22 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         config(['api_football.budgets.scorers' => 20]);
         $this->artisan('sync:top-scorers')->assertSuccessful();
         Http::assertSentCount(4);
-        $this->get('/strijelci')->assertSee('Dion Drena Beljo')->assertSee('liga=premier-league');
+        $this->get('/strijelci')->assertSee('Player 1')->assertSee('Team 210')->assertSee('liga=premier-league')
+            ->assertDontSee('prikaz=verified')->assertDontSee('Cijela lista HNS-a')->assertDontSee('Dion Drena Beljo');
+        $this->get('/strijelci?liga=hnl&prikaz=verified')->assertSee('Player 1')->assertDontSee('Dion Drena Beljo');
         $this->get('/strijelci?liga=premier-league&prikaz=assists')->assertSee('Player 1')->assertSee('Team 39')
-            ->assertSee('Asistencije')->assertSee('03.12.2026.')->assertDontSee('Dion Drena Beljo');
-        $this->get('/liga/premier-league/strijelci')->assertOk()->assertSee('2026/27')->assertSee('Player 2');
+            ->assertSee('Asistencije')->assertDontSee('Dion Drena Beljo')
+            ->assertDontSee('API-Football')->assertDontSee('Preuzeto')->assertDontSee('Broj prikazanih igrača');
+        $this->get('/strijelci?liga=hnl&prikaz=goals')->assertSee('Strijelci')->assertDontSee('API-Football');
+        $this->get('/liga/premier-league/strijelci')->assertOk()->assertSee('2026/27')->assertSee('Player 2')
+            ->assertDontSee('API-Football')->assertDontSee('Preuzeto')->assertDontSee('Broj prikazanih igrača');
         $this->get('/sitemap-leagues.xml')->assertSee('/liga/premier-league/strijelci')->assertSee('/strijelci</loc>', false);
+        foreach (['/liga/hnl', '/liga/hnl/raspored'] as $path) {
+            $this->get($path)->assertOk()->assertSee('/liga/hnl/strijelci');
+        }
+        $this->get('/sitemap-leagues.xml')->assertSee('/liga/hnl/strijelci');
+        $page = $this->get('/liga/hnl/strijelci')->assertOk()->assertSee('Player 2')->assertDontSee('Dion Drena Beljo');
+        $this->assertCount(2, $this->xpath($page->getContent())->query('//main//tbody/tr'));
         $class = \App\Support\ScorerBoards::class;
         $before = $class::read('premier-league', 2026);
         $this->assertSame([1, 1], array_column($before['rows'], 'rank'));
@@ -177,31 +186,9 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         Http::assertSentCount(6);
         $this->assertSame($before, $class::read('premier-league', 2026));
         $this->travelTo(Carbon::parse('2027-01-25 12:00 UTC'));
-        $this->get('/strijelci')->assertSee('Dion Drena Beljo');
+        $this->get('/strijelci')->assertSee('Player 1');
         $this->travelTo(Carbon::parse('2027-08-01 12:00 UTC'));
         $this->get('/strijelci')->assertSee('noindex, follow')->assertDontSee('Player 1')->assertDontSee('Dion Drena Beljo');
-    }
-
-    public function test_verified_hnl_scorers_and_sitemap_use_the_same_season_data(): void
-    {
-        $this->travelTo(Carbon::parse('2026-12-01 10:00 UTC'));
-        $this->fixture(2026, '2026-11-29 17:00:00', 'FT');
-        foreach (['/liga/hnl', '/liga/hnl/raspored'] as $path) {
-            $this->get($path)->assertOk()->assertSee('/liga/hnl/strijelci');
-        }
-        $page = $this->get('/liga/hnl/strijelci')->assertOk()->assertSee('29.11.2026.')
-            ->assertSee('Dion Drena Beljo')->assertSee('Luka Mamić')->assertDontSee('Još nemamo potvrđene');
-        $rows = $this->xpath($page->getContent())->query('//main//tbody/tr');
-        $this->assertCount(91, $rows);
-        $this->assertSame('13', trim($rows->item(0)->lastElementChild->textContent));
-        $this->assertSame('5', trim($rows->item(5)->firstElementChild->textContent));
-        DB::table('leagues')->insert(['id' => 806, 'api_league_id' => 39, 'name' => 'Premier League', 'current_season' => 2026]);
-        DB::table('player_stats')->insert(['league_id' => 806, 'season' => '2025', 'goals' => 3]);
-        $this->get('/sitemap-leagues.xml')->assertOk()->assertSee('/liga/hnl/strijelci')
-            ->assertDontSee('/liga/premier-league/strijelci');
-        DB::table('player_stats')->insert(['league_id' => 806, 'season' => '2026', 'goals' => 1]);
-        $this->get('/sitemap-leagues.xml')->assertOk()->assertSee('/liga/premier-league/strijelci');
-        Http::assertNothingSent();
     }
 
     public function test_club_summary_uses_confirmed_current_hnl_fixtures_and_keeps_all_competitions(): void
