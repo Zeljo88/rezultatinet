@@ -27,6 +27,18 @@ final class MatchRoute
 
     public static function resolve(string $slug): ?Fixture
     {
+        // Published before FSS moved these matches. Resolve by identity even if the date changes again.
+        $rescheduled = [
+            'borac-cacak-vs-dubocica-29-11-2026' => 1554232,
+            'graficar-vs-naftagas-28-11-2026' => 1554233,
+        ];
+        if (isset($rescheduled[$slug])) {
+            return Fixture::with(['homeTeam', 'awayTeam', 'score', 'league', 'events'])
+                ->where('api_fixture_id', $rescheduled[$slug])->where('season', 2026)
+                ->whereHas('league', fn ($query) => $query->where('api_league_id', 287))
+                ->first();
+        }
+
         $parts = self::parse($slug);
 
         if (!$parts) {

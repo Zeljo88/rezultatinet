@@ -2,6 +2,8 @@
 // Updated MatchDetail.php
 namespace App\Livewire;
 
+use App\Support\CompetitionNames;
+
 use App\Models\Fixture;
 use App\Models\FixtureLineup;
 use App\Support\FootballFixtureStatus;
@@ -42,7 +44,7 @@ class MatchDetail extends Component
             abort(404);
         }
 
-        $this->pageTitle = $this->fixture->homeTeam->name . ' vs ' . $this->fixture->awayTeam->name;
+        $this->pageTitle = CompetitionNames::side($this->fixture, 'home') . ' vs ' . CompetitionNames::side($this->fixture, 'away');
         $this->loadH2H();
         $this->loadLineups();
     }
@@ -96,9 +98,9 @@ class MatchDetail extends Component
             'match_url'      => $paths->get($f->id),
             'kick_off'       => $f->kick_off,
             'league_name'    => $f->league?->name,
-            'home_team_name' => $f->homeTeam?->name,
+            'home_team_name' => CompetitionNames::side($f, 'home'),
             'home_team_logo' => $f->homeTeam?->logo_url,
-            'away_team_name' => $f->awayTeam?->name,
+            'away_team_name' => CompetitionNames::side($f, 'away'),
             'away_team_logo' => $f->awayTeam?->logo_url,
             'score_home'     => $f->score?->home_fulltime ?? $f->score?->goals_home,
             'score_away'     => $f->score?->away_fulltime ?? $f->score?->goals_away,
@@ -137,8 +139,8 @@ class MatchDetail extends Component
      */
     protected function buildMetaTitle(): string
     {
-        $homeTeam = $this->fixture->homeTeam?->name ?? '';
-        $awayTeam = $this->fixture->awayTeam?->name ?? '';
+        $homeTeam = CompetitionNames::side($this->fixture, 'home') ?? '';
+        $awayTeam = CompetitionNames::side($this->fixture, 'away') ?? '';
         $datum    = $this->fixture->kick_off
             ? \App\Support\MatchTime::local($this->fixture->kick_off)->format('d.m.Y')
             : '';
@@ -157,8 +159,8 @@ class MatchDetail extends Component
      */
     protected function buildMetaDescription(?string $notice): string
     {
-        $homeTeam  = $this->fixture->homeTeam?->name ?? '';
-        $awayTeam  = $this->fixture->awayTeam?->name ?? '';
+        $homeTeam  = CompetitionNames::side($this->fixture, 'home') ?? '';
+        $awayTeam  = CompetitionNames::side($this->fixture, 'away') ?? '';
         if ($notice !== null) {
             return "{$homeTeam} – {$awayTeam}. {$notice}";
         }
@@ -171,8 +173,8 @@ class MatchDetail extends Component
      */
     protected function buildSchemaBlocks(?string $hubSlug = null): array
     {
-        $homeTeam = $this->fixture->homeTeam?->name ?? '';
-        $awayTeam = $this->fixture->awayTeam?->name ?? '';
+        $homeTeam = CompetitionNames::side($this->fixture, 'home') ?? '';
+        $awayTeam = CompetitionNames::side($this->fixture, 'away') ?? '';
         $liga     = $this->fixture->league?->name ?? '';
         $stadion  = $this->fixture->venue_name ?? $liga;
         $startDate = $this->fixture->kick_off

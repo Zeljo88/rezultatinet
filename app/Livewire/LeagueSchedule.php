@@ -1,6 +1,8 @@
 <?php
 namespace App\Livewire;
 
+use App\Support\CompetitionNames;
+
 use App\Models\Fixture;
 use App\Models\League;
 use App\Support\LeagueRound;
@@ -64,9 +66,9 @@ class LeagueSchedule extends Component
                 'status_short'   => $f->status_short,
                 'elapsed_minute' => $f->elapsed_minute,
                 'kick_off'       => $f->kick_off,
-                'home_team_name' => $f->homeTeam?->name ?? 'N/A',
+                'home_team_name' => CompetitionNames::side($f, 'home', $this->league) ?? 'N/A',
                 'home_team_logo' => $f->homeTeam?->logo_url,
-                'away_team_name' => $f->awayTeam?->name ?? 'N/A',
+                'away_team_name' => CompetitionNames::side($f, 'away', $this->league) ?? 'N/A',
                 'away_team_logo' => $f->awayTeam?->logo_url,
                 'home_team_slug' => $f->homeTeam?->slug,
                 'away_team_slug' => $f->awayTeam?->slug,
@@ -146,8 +148,12 @@ class LeagueSchedule extends Component
         $regional = LeagueRoute::regional($this->slug);
         $recentSeasonOnly = LeagueSeason::requiresRecentFixtures($this->slug);
         $now = now();
-        $latestResult = $recentSeasonOnly ? null : $this->latestResult($now);
-        $fixtureSeason = $recentSeasonOnly ? LeagueSeason::recentStart($this->league) : $latestResult?->season;
+        $latestResult = $recentSeasonOnly || $this->resultsOnly ? null : $this->latestResult($now);
+        $fixtureSeason = match (true) {
+            $this->resultsOnly => LeagueSeason::completedSeasons([$this->league->id], $now)->get($this->league->id),
+            $recentSeasonOnly => LeagueSeason::recentStart($this->league),
+            default => $latestResult?->season,
+        };
         $fixtureSeason = $fixtureSeason === null ? null : (int) $fixtureSeason;
         $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS));
         $leagueRound = $this->resultsOnly ? null : LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
