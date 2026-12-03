@@ -2,117 +2,94 @@
 
 namespace App\Console\Commands;
 
-use App\Models\League;
-use App\Models\Player;
-use App\Models\PlayerStat;
-use App\Services\ApiFootballService;
+use App\Exceptions\ApiFootballBlocked;
+use App\Exceptions\ApiFootballLocalAttemptLimitReached;
+use App\Services\ApiFootball\ApiFootballGateway;
+use App\Support\LeagueRoute;
+use App\Support\ScorerBoards;
 use Illuminate\Console\Command;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Sleep;
 
 class SyncTopScorers extends Command
 {
-    protected $signature = 'sync:top-scorers {--season= : Override season year}';
+    protected $signature = 'sync:top-scorers';
+    protected $description = 'Refresh current football rankings at most once per 72 hours';
 
-    protected $description = 'Sync top scorers and top assists for key leagues from API-Sports';
-
-    protected array $leagueApiIds = [
-        2,   // Champions League
-        3,   // Europa League
-        39,  // Premier League
-        140, // La Liga
-        135, // Serie A
-        78,  // Bundesliga
-        61,  // Ligue 1
-        210, // HNL Croatia
-        286, // SuperLiga Serbia
-        315, // Premijer Liga BiH
-    ];
-
-    public function handle(ApiFootballService $api): void
+    public function handle(ApiFootballGateway $gateway): int
     {
-        $season = (int) ($this->option('season') ?: $this->guessSeason());
-        $this->info("Season: {$season}/".($season + 1));
-
-        foreach ($this->leagueApiIds as $apiLeagueId) {
-
-            $league = League::where('api_league_id', $apiLeagueId)->first();
-            if (! $league) {
-                $this->warn("League {$apiLeagueId} not found in DB");
-
-                continue;
+        $limit = min(20, (int) config('api_football.budgets.scorers'));
+        if ($limit <= 0) {
+            $this->info('Scorer budget disabled.');
+            return self::SUCCESS;
+        }
+        return Cache::lock('sync-top-scorers', 1800)->get(function () use ($gateway, $limit) {
+            $stamp = ScorerBoards::path('next-run');
+            $now = now('UTC')->startOfMinute();
+            if (is_file($stamp)) {
+                $next = File::get($stamp);
+                if (!ctype_digit($next)) {
+                    throw new \RuntimeException('Invalid scorer refresh timestamp');
+                }
+                if ($now->timestamp < (int) $next) {
+                    return self::SUCCESS;
+                }
             }
-
-            // Sync top scorers
-            $this->syncPlayers($api, $league, $apiLeagueId, $season, 'topscorers');
-
-            // Sync top assists
-            $this->syncPlayers($api, $league, $apiLeagueId, $season, 'topassists');
-        }
-
-        $this->info('Done');
-    }
-
-    private function syncPlayers(ApiFootballService $api, League $league, int $apiLeagueId, int $season, string $type): void
-    {
-        $response = $type === 'topassists'
-            ? $api->getTopAssists($apiLeagueId, $season)
-            : $api->getTopScorers($apiLeagueId, $season);
-
-        if (empty($response)) {
-            $this->warn("No {$type} data for league {$apiLeagueId}");
-
-            return;
-        }
-
-        $count = 0;
-        foreach ($response as $item) {
-            $playerData = $item['player'] ?? [];
-            $stats = $item['statistics'][0] ?? [];
-
-            if (empty($playerData['id'])) {
-                continue;
+            $leagues = ScorerBoards::leagues();
+            if (!$leagues) {
+                return self::FAILURE;
             }
-
-            $teamName = $stats['team']['name'] ?? null;
-            $teamLogo = $stats['team']['logo'] ?? null;
-            $name = $playerData['name'] ?? 'Unknown';
-
-            $slug = Str::slug($name).'-'.$playerData['id'];
-
-            $player = Player::updateOrCreate(
-                ['api_player_id' => $playerData['id']],
-                [
-                    'name' => $name,
-                    'slug' => $slug,
-                    'photo_url' => $playerData['photo'] ?? null,
-                    'nationality' => $playerData['nationality'] ?? null,
-                    'current_club' => $teamName,
-                    'current_club_logo' => $teamLogo,
-                    'current_league' => $league->name,
-                ]
-            );
-
-            PlayerStat::updateOrCreate(
-                ['player_id' => $player->id, 'league_id' => $league->id, 'season' => (string) $season],
-                [
-                    'goals' => $stats['goals']['total'] ?? 0,
-                    'assists' => $stats['goals']['assists'] ?? 0,
-                    'appearances' => $stats['games']['appearences'] ?? 0,
-                    'yellow_cards' => $stats['cards']['yellow'] ?? 0,
-                    'red_cards' => $stats['cards']['red'] ?? 0,
-                    'minutes_played' => $stats['games']['minutes'] ?? 0,
-                    'rating' => $stats['games']['rating'] ?? null,
-                ]
-            );
-            $count++;
-        }
-
-        $this->info("Synced {$count} {$type} for {$league->name}");
-    }
-
-    private function guessSeason(): int
-    {
-        // European seasons start in Aug: Apr 2026 → season 2025
-        return now()->month < 8 ? now()->year - 1 : now()->year;
+            File::ensureDirectoryExists(dirname($stamp));
+            File::replace($stamp, (string) $now->copy()->addHours(72)->timestamp, 0644);
+            $remaining = $limit;
+            $claim = static function () use (&$remaining, $limit): bool {
+                if ($remaining <= 0) {
+                    return false;
+                }
+                if ($remaining < $limit) {
+                    Sleep::for(3)->seconds();
+                }
+                $remaining--;
+                return true;
+            };
+            $season = ScorerBoards::season();
+            $saved = 0;
+            // Give goals priority if retries consume the last available requests.
+            foreach (ScorerBoards::ENDPOINTS as $metric => $endpoint) {
+                foreach ($leagues as $slug => $league) {
+                    $id = LeagueRoute::id($slug);
+                    try {
+                        $items = $gateway->get('/players/'.$endpoint, ['league' => $id, 'season' => $season],
+                            'scorers', 'SyncTopScorers', $claim, static function (array $data) use ($id, $season) {
+                                if (($data['results'] ?? null) !== count($data['response'])
+                                    || (string) ($data['parameters']['league'] ?? '') !== (string) $id
+                                    || (string) ($data['parameters']['season'] ?? '') !== (string) $season) {
+                                    throw new \UnexpectedValueException('Mismatched scorer response');
+                                }
+                            });
+                        if (ScorerBoards::publish($slug, $season, $metric, $items)) {
+                            $this->info("$slug $metric ".count($items));
+                            $saved++;
+                        } else {
+                            if ($items) {
+                                // Retain only the last rejected ranking for review without another paid request.
+                                $review = ScorerBoards::path("review/$season-$slug-$metric.json");
+                                File::ensureDirectoryExists(dirname($review), 0700);
+                                File::replace($review, json_encode($items, JSON_THROW_ON_ERROR), 0600);
+                            }
+                            $this->warn("$slug $metric unavailable or invalid, previous data retained");
+                        }
+                    } catch (\UnexpectedValueException $e) {
+                        $this->warn("$slug $metric mismatched response, previous data retained");
+                    } catch (ApiFootballBlocked|ApiFootballLocalAttemptLimitReached $e) {
+                        $this->warn('Stopped by provider or request limit. Saved '.$saved);
+                        return self::FAILURE;
+                    }
+                }
+            }
+            $this->info("Saved $saved rankings. Attempts reserved ".($limit - $remaining));
+            return $saved ? self::SUCCESS : self::FAILURE;
+        }) ?: self::SUCCESS;
     }
 }

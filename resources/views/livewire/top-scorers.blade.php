@@ -1,110 +1,45 @@
-<div>
-    <div class="flex items-center gap-3 mb-5">
-        <div>
-            <h1 class="text-2xl font-black text-white">
-                {{ $tab === 'assists' ? 'Asistenti' : 'Strijelci' }}
-                <span class="text-[#CCFF00]">{{ $seasonLabel }}</span>
-            </h1>
-            <p class="text-gray-500 text-sm">{{ $leagueName }} — {{ $tab === 'assists' ? 'top asistenti' : 'top strijelci' }} sezone</p>
-        </div>
-    </div>
-
-    {{-- Tab switcher --}}
-    <div class="flex gap-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg p-1 mb-5 w-fit">
-        <button wire:click="switchTab('goals')"
-            class="px-4 py-2 rounded-md text-sm font-semibold transition cursor-pointer {{ $tab === 'goals' ? 'bg-[#CCFF00] text-black' : 'text-gray-400 hover:text-white' }}">
-            Strijelci
-        </button>
-        <button wire:click="switchTab('assists')"
-            class="px-4 py-2 rounded-md text-sm font-semibold transition cursor-pointer {{ $tab === 'assists' ? 'bg-[#CCFF00] text-black' : 'text-gray-400 hover:text-white' }}">
-            Asistenti
-        </button>
-    </div>
-
-    {{-- League selector --}}
-    <div class="flex flex-wrap gap-2 mb-5">
-        @foreach($availableLeagues as $id => $name)
-        <button wire:click="setLeague({{ $id }})"
-            class="px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer {{ $leagueApiId === $id ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 hover:text-white border border-[#2a2a2a]' }}">
-            {{ $name }}
-        </button>
-        @endforeach
-    </div>
-
-    @if(empty($scorers))
-        <div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-12 text-center">
-            <div class="text-5xl mb-3">{{ $tab === 'assists' ? '🅰️' : '⚽' }}</div>
-            <p class="text-gray-400 text-lg font-semibold">Nema podataka za ovu ligu.</p>
-            <p class="text-gray-500 text-sm mt-2">Podaci se ažuriraju svakodnevno u 06:00.</p>
-        </div>
+<div class="space-y-4">
+    <h1 class="text-2xl font-black text-white">Nogometni strijelci <span class="text-[#CCFF00]">{{ $season }}</span></h1>
+    @if(!$leagues)
+        <p>Za ovu sezonu još nema dostupnih ljestvica strijelaca.</p>
+        <a class="inline-block text-[#CCFF00]" href="/nogomet">Nogometne lige i rezultati</a>
     @else
-        <div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
-            {{-- Header --}}
-            <div class="grid grid-cols-12 px-4 py-2 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-[#2a2a2a]">
-                <div class="col-span-1 text-center">#</div>
-                <div class="col-span-5">Igrač</div>
-                <div class="col-span-3">Klub</div>
-                <div class="col-span-1 text-center">{{ $tab === 'assists' ? '🅰️' : '⚽' }}</div>
-                <div class="col-span-1 text-center">{{ $tab === 'assists' ? '⚽' : '🅰️' }}</div>
-                <div class="col-span-1 text-center">Ut.</div>
-            </div>
-            @foreach($scorers as $i => $scorer)
-            <div class="grid grid-cols-12 px-4 py-3 items-center {{ $i % 2 === 0 ? 'bg-[#0f0f0f]' : 'bg-[#161616]' }} border-b border-[#2a2a2a] last:border-0">
-                {{-- Rank --}}
-                <div class="col-span-1 text-center">
-                    @if($i === 0)
-                        <span class="text-yellow-400 font-black text-sm">1</span>
-                    @elseif($i === 1)
-                        <span class="text-gray-300 font-black text-sm">2</span>
-                    @elseif($i === 2)
-                        <span class="text-orange-400 font-black text-sm">3</span>
-                    @else
-                        <span class="text-gray-500 text-sm">{{ $i + 1 }}</span>
+        @if(count($leagues) > 1)
+            <nav aria-label="Odabir lige" class="flex flex-wrap gap-2">
+                @foreach($leagues as $slug => $league)
+                    <a href="{{ $loop->first ? '/strijelci' : '/strijelci?liga='.$slug }}"
+                       @if($selected === $slug) aria-current="page" @endif
+                       class="rounded-full px-3 py-2 text-sm font-semibold {{ $selected === $slug ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-white hover:underline' }}">{{ $league['name'] }}</a>
+                @endforeach
+            </nav>
+        @endif
+        <section class="overflow-hidden rounded-xl border border-[#2a2a2a] bg-[#1a1a1a]">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a2a2a] px-4 py-3">
+                <h2 class="font-bold text-white">{{ $leagues[$selected]['name'] }} · {{ $metric === 'assists' ? 'Asistenti' : 'Strijelci' }}</h2>
+                <div class="flex flex-wrap gap-3 text-sm text-[#CCFF00]">
+                    <a href="/liga/{{ $selected }}" class="hover:underline">Tablica</a>
+                    <a href="/liga/{{ $selected }}/raspored" class="hover:underline">Raspored</a>
+                    @if(isset($boards['verified']) || isset($boards['goals']))
+                        <a href="/liga/{{ $selected }}/strijelci" class="hover:underline">{{ $selected === 'hnl' ? 'Strijelci HNL-a' : 'Strijelci lige' }}</a>
                     @endif
-                </div>
-                {{-- Player --}}
-                <div class="col-span-5 flex items-center gap-2">
-                    @if($scorer['player_photo'])
-                        <img src="{{ $scorer['player_photo'] }}" class="w-8 h-8 rounded-full object-cover bg-[#2a2a2a]" alt="" loading="lazy">
-                    @else
-                        <div class="w-8 h-8 rounded-full bg-[#2a2a2a] flex items-center justify-center text-gray-600 text-xs">?</div>
-                    @endif
-                    <div>
-                        @if($scorer['player_slug'] ?? null)
-                            <a href="/igraci/{{ $scorer['player_slug'] }}" class="text-sm font-semibold text-white hover:text-[#CCFF00] transition block leading-tight">{{ $scorer['player_name'] }}</a>
-                        @else
-                            <span class="text-sm font-semibold text-white block leading-tight">{{ $scorer['player_name'] }}</span>
-                        @endif
-                        @if($scorer['nationality'])
-                            <span class="text-xs text-gray-500">{{ $scorer['nationality'] }}</span>
-                        @endif
-                    </div>
-                </div>
-                {{-- Club --}}
-                <div class="col-span-3 flex items-center gap-1.5">
-                    @if($scorer['team_logo'])
-                        <img src="{{ $scorer['team_logo'] }}" class="w-4 h-4 object-contain" alt="" loading="lazy">
-                    @endif
-                    <span class="text-xs text-gray-400 truncate">{{ $scorer['team_name'] }}</span>
-                </div>
-                {{-- Primary stat --}}
-                <div class="col-span-1 text-center">
-                    <span class="text-lg font-black {{ $i < 3 ? 'text-[#CCFF00]' : 'text-white' }}">
-                        {{ $tab === 'assists' ? $scorer['assists'] : $scorer['goals'] }}
-                    </span>
-                </div>
-                {{-- Secondary stat --}}
-                <div class="col-span-1 text-center">
-                    <span class="text-sm text-gray-400">
-                        {{ $tab === 'assists' ? $scorer['goals'] : $scorer['assists'] }}
-                    </span>
-                </div>
-                {{-- Appearances --}}
-                <div class="col-span-1 text-center">
-                    <span class="text-sm text-gray-500">{{ $scorer['appearances'] }}</span>
                 </div>
             </div>
-            @endforeach
-        </div>
+            @if(count($boards) > 1)
+                <nav aria-label="Statistika igrača" class="flex flex-wrap gap-2 px-4 pt-3">
+                    @foreach($boards as $key => $data)
+                        <a href="/strijelci?liga={{ $selected }}&amp;prikaz={{ $key }}"
+                           @if($metric === $key) aria-current="page" @endif
+                           class="rounded-lg px-3 py-2 text-sm font-semibold {{ $metric === $key ? 'bg-[#CCFF00] text-black' : 'bg-[#0f0f0f] text-white hover:underline' }}">{{ $labels[$key] }}</a>
+                    @endforeach
+                </nav>
+            @endif
+            <div class="overflow-x-auto">
+                @if($metric === 'verified')
+                    @include('livewire.partials.verified-hnl-scorers', ['hnlTable' => $boards[$metric]])
+                @else
+                    @include('livewire.partials.scorer-board', ['board' => $boards[$metric]])
+                @endif
+            </div>
+        </section>
     @endif
 </div>

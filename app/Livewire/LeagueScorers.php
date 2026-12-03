@@ -6,6 +6,7 @@ use App\Models\PlayerStat;
 use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use App\Support\LeagueScorerData;
+use App\Support\ScorerBoards;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
@@ -29,7 +30,7 @@ class LeagueScorers extends Component
     protected function loadScorers(): void
     {
         $season = LeagueScorerData::season($this->slug, $this->league);
-        if ($this->slug === 'hnl' || $season === null) {
+        if ($this->slug === 'hnl' || $season === null || ScorerBoards::read($this->slug, $season)) {
             $this->scorers = [];
             return;
         }
@@ -83,6 +84,7 @@ class LeagueScorers extends Component
         $leagueName  = LeagueRoute::title($this->slug, $this->league->name);
         $start       = LeagueScorerData::season($this->slug, $this->league);
         $season      = LeagueSeason::format($start);
+        $board       = ScorerBoards::read($this->slug, $start);
         $hnlTable    = $this->slug === 'hnl' ? LeagueScorerData::verifiedHnl($start) : null;
         $metaTitle   = "{$leagueName} {$season} Strijelci — Lista Strijelaca | rezultati.net";
         $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi i poredak strijelaca na rezultati.net.";
@@ -90,7 +92,7 @@ class LeagueScorers extends Component
             $metaDescription = "Strijelci HNL-a {$season}. Golovi i klubovi nakon utakmica odigranih do {$hnlTable['through']}";
         } elseif ($this->slug === 'hnl') {
             $metaDescription = "HNL {$season} — dostupnost podataka o strijelcima i službena lista.";
-        } elseif (!$this->scorers) {
+        } elseif (!$board && !$this->scorers) {
             $metaDescription = "{$leagueName} {$season} — dostupnost podataka o strijelcima.";
         }
         $canonicalUrl = url("/liga/{$this->slug}/strijelci");
@@ -100,10 +102,11 @@ class LeagueScorers extends Component
             'leagueName' => $leagueName,
             'regionalLeague' => $regional,
             'hnlTable' => $hnlTable,
+            'board' => $board,
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
-            'robots'          => $hnlTable || $this->scorers ? 'index, follow' : 'noindex, follow',
+            'robots'          => $hnlTable || $board || $this->scorers ? 'index, follow' : 'noindex, follow',
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
             'schemaBlocks'    => $this->buildSchemaBlocks($leagueName),

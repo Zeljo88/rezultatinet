@@ -25,6 +25,14 @@ final class LeagueScorerData
 
     public static function season(string $slug, League $league): ?int
     {
+        $year = ScorerBoards::season();
+        if (ScorerBoards::read($slug, $year)) {
+            return $year;
+        }
+        if ($slug === 'hnl' && self::verifiedHnl($year)
+            && LeagueSeason::completedSeasons([$league->id], now())->get($league->id) === $year) {
+            return $year;
+        }
         if ($slug === 'hnl' || LeagueRoute::regional($slug) !== null) {
             return LeagueSeason::recentStart($league);
         }
@@ -45,6 +53,9 @@ final class LeagueScorerData
     public static function available(string $slug, League $league, ?\Illuminate\Support\Collection $stored = null): bool
     {
         $season = self::season($slug, $league);
+        if (ScorerBoards::read($slug, $season)) {
+            return true;
+        }
         if ($slug === 'hnl') {
             return self::verifiedHnl($season) !== null;
         }

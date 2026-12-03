@@ -170,7 +170,8 @@ class SitemapTablicaCleanupTest extends TestCase
             $locations[] = (string) $url->loc;
         }
 
-        $corePaths = ['', '/nogomet', '/kosarka', '/tenis', '/utakmice-danas', '/blog', '/strijelci', '/igraci/balkan'];
+        $this->assertNotContains('https://rezultati.net/strijelci', $locations);
+        $corePaths = ['', '/nogomet', '/kosarka', '/tenis', '/utakmice-danas', '/blog', '/igraci/balkan'];
         $this->assertCount(count($corePaths) + 2 * count(SitemapLeaguePolicy::SLUGS), $locations);
         $this->assertCount(count(array_unique($locations)), $locations);
         $this->assertSame([], array_values(array_filter(
