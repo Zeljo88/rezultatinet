@@ -80,6 +80,30 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_results_navigation_pages_through_one_season_without_scheduled_matches(): void
+    {
+        $base = '/liga/premier-league/raspored';
+        $results = $base.'?prikaz=rezultati';
+        foreach (range(0, 30) as $day) {
+            $this->fixture(1, 2026, now()->subDays($day + 1)->toDateTimeString(), ['FT', 'AET', 'PEN'][$day % 3]);
+        }
+        $this->fixture(1, 2025, '2026-11-30 10:00:00', 'FT');
+        $this->fixture(1, 2026, '2026-12-01 17:00:00', 'NS');
+        $this->get($base)->assertOk()->assertSee('href="'.$results.'"', false)->assertSee('Sljedeće utakmice');
+        $first = $this->get($results)->assertOk()->assertSee('Stariji rezultati')
+            ->assertSee('Produžeci')->assertSee('Penali')->assertDontSee('Sljedeće utakmice')
+            ->assertDontSee('30.11.2026')->assertDontSee('29.10.2026')->assertDontSee('30.10.2026');
+        $second = $this->get($results.'&stranica=2')->assertOk()->assertSee('Noviji rezultati')
+            ->assertSee('30.10.2026')->assertDontSee('Stariji rezultati')
+            ->assertSee('prikaz=rezultati&amp;stranica=2', false);
+        $this->assertSame(30, substr_count($first->getContent(), 'class="league-match"'));
+        $this->assertSame(1, substr_count($second->getContent(), 'class="league-match"'));
+        foreach (['0', '3', '999999999999999999999'] as $invalid) {
+            $this->get($results.'&stranica='.$invalid)->assertNotFound();
+        }
+        Http::assertNothingSent();
+    }
+
     private function fixture(int $leagueId, int $season, string $kickoff, string $status): int
     {
         return DB::table('fixtures')->insertGetId([

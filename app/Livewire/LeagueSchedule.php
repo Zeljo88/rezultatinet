@@ -24,17 +24,27 @@ class LeagueSchedule extends Component
     public ?League $league = null;
     public array $upcomingFixtures = [];
     public array $recentFixtures   = [];
+    public bool $resultsOnly = false;
+    public int $resultsPage = 1;
+    public bool $hasMoreResults = false;
 
     public function mount(string $slug): void
     {
         $this->slug = $slug;
         abort_unless(LeagueRoute::hasSchedule($slug), 404);
         $this->league = LeagueRoute::resolve($slug, LeagueRoute::id($slug));
+        $this->resultsOnly = request()->query('prikaz') === 'rezultati';
+        if ($this->resultsOnly) {
+            $page = filter_var(request()->query('stranica', 1), FILTER_VALIDATE_INT);
+            abort_unless($page > 0 && $page <= intdiv(PHP_INT_MAX, 30), 404);
+            $this->resultsPage = $page;
+        }
     }
 
     protected function loadFixtures(?int $fixtureSeason, CarbonInterface $now, bool $archive, bool $confirmedOnly, array $excluded): void
     {
         if ($fixtureSeason === null) {
+            abort_if($this->resultsPage > 1, 404);
             $this->upcomingFixtures = $this->recentFixtures = [];
 
             return;
@@ -73,19 +83,25 @@ class LeagueSchedule extends Component
         $fixtures = Fixture::with(['homeTeam', 'awayTeam', 'score'])
             ->where('league_id', $this->league->id)->where('season', $fixtureSeason)->whereNotIn('id', $excluded);
 
-        $upcoming = $archive ? collect() : (clone $fixtures)
+        $upcoming = $archive || $this->resultsOnly ? collect() : (clone $fixtures)
             ->whereIn('status_short', $confirmedOnly ? ['NS'] : ['NS', 'TBD'])
             ->where('kick_off', '>=', $now)
             ->orderBy('kick_off')->orderBy('id')
             ->take(20)
             ->get();
 
-        $recent = $fixtures
+        $finished = $fixtures
             ->whereIn('status_short', self::RESULT_STATUSES)
             ->where('kick_off', '<=', $now)
-            ->orderByDesc('kick_off')->orderByDesc('id')
-            ->when($this->slug !== 'hnl', fn ($query) => $query->limit(20))
-            ->get();
+            ->orderByDesc('kick_off')->orderByDesc('id');
+        if ($this->resultsOnly) {
+            $page = $finished->simplePaginate(30, ['*'], 'stranica', $this->resultsPage);
+            $recent = $page->getCollection();
+            abort_if($this->resultsPage > 1 && $recent->isEmpty(), 404);
+            $this->hasMoreResults = $page->hasMorePages();
+        } else {
+            $recent = $finished->when($this->slug !== 'hnl', fn ($query) => $query->limit(20))->get();
+        }
 
         // HNL's scheduled links keep their identity if the kickoff date moves.
         $paths = MatchRoute::pathsFor($this->slug === 'hnl' ? $recent : $upcoming->concat($recent));
@@ -107,10 +123,9 @@ class LeagueSchedule extends Component
             ->first(['season', 'kick_off']);
     }
 
-    protected function buildSchemaBlocks(string $leagueName): array
+    protected function buildSchemaBlocks(string $leagueName, string $canonicalUrl): array
     {
         $slug         = $this->slug;
-        $rasporedUrl  = "https://rezultati.net/liga/{$slug}/raspored";
         $leagueUrl    = "https://rezultati.net/liga/{$slug}";
 
         $breadcrumb = [
@@ -119,7 +134,7 @@ class LeagueSchedule extends Component
             'itemListElement' => [
                 ['@type' => 'ListItem', 'position' => 1, 'name' => 'Rezultati',   'item' => 'https://rezultati.net'],
                 ['@type' => 'ListItem', 'position' => 2, 'name' => $leagueName,   'item' => $leagueUrl],
-                ['@type' => 'ListItem', 'position' => 3, 'name' => 'Raspored',    'item' => $rasporedUrl],
+                ['@type' => 'ListItem', 'position' => 3, 'name' => $this->resultsOnly ? 'Rezultati' : 'Raspored', 'item' => $canonicalUrl],
             ],
         ];
 
@@ -138,7 +153,7 @@ class LeagueSchedule extends Component
         $fixtureSeason = $recentSeasonOnly ? LeagueSeason::recentStart($this->league) : $latestResult?->season;
         $fixtureSeason = $fixtureSeason === null ? null : (int) $fixtureSeason;
         $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS));
-        $leagueRound = LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
+        $leagueRound = $this->resultsOnly ? null : LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
         $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, $leagueRound['ids'] ?? []);
 
         $leagueName   = $regional['title'] ?? ($isBih ? 'Premijer liga BiH' : $this->league->name);
@@ -154,6 +169,12 @@ class LeagueSchedule extends Component
             default => "{$leagueName} {$season}. Dostupni termini i rezultati na rezultati.net.",
         };
         $canonicalUrl = url("/liga/{$this->slug}/raspored");
+        if ($this->resultsOnly) {
+            $suffix = $this->resultsPage > 1 ? ' · Stranica '.$this->resultsPage : '';
+            $metaTitle = "{$leagueName} Rezultati {$season}{$suffix} | rezultati.net";
+            $metaDescription = "Odigrane utakmice i rezultati za {$leagueName}, {$season}.";
+            $canonicalUrl .= '?prikaz=rezultati'.($this->resultsPage > 1 ? '&stranica='.$this->resultsPage : '');
+        }
 
         return view('livewire.league-schedule', [
             'season'     => $season,
@@ -167,7 +188,7 @@ class LeagueSchedule extends Component
             'metaDescription' => $metaDescription,
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
-            'schemaBlocks'    => $this->buildSchemaBlocks($regional ? $leagueName : $this->league->name),
+            'schemaBlocks'    => $this->buildSchemaBlocks($regional ? $leagueName : $this->league->name, $canonicalUrl),
         ]);
     }
 }

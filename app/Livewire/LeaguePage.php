@@ -739,7 +739,11 @@ class LeaguePage extends Component
             ? route('league.page', ['slug' => $this->slug, 'sezona' => self::TABLE_ARCHIVE_SEASON]) : null;
         $headingSeason = $this->premierLeagueArchive && $hasArchive ? LeagueSeason::format(self::TABLE_ARCHIVE_SEASON) : $season;
 
-        $seasonTitle = $season === LeagueSeason::FALLBACK ? '' : " {$season}";
+        $standingsLabel = $season;
+        if (!$this->isHnl() && !$tableDisplay && \App\Support\LeagueRoute::hasSchedule($this->slug)) {
+            $standingsLabel = LeagueSeason::format($this->standings[0]['season'] ?? null);
+        }
+        $seasonTitle = $standingsLabel === LeagueSeason::FALLBACK ? '' : " {$standingsLabel}";
         $metaTitleOverrides = [
             'premijer-liga-bih' => "Premijer liga BiH{$seasonTitle} — Rezultati Uživo, Tablica i Poredak | rezultati.net",
         ];
@@ -774,6 +778,7 @@ class LeaguePage extends Component
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
             'headingSeason'    => $headingSeason,
+            'standingsLabel'   => $standingsLabel,
             'seoDescription'   => $this->getSeoDescription(),
             'seoUpcoming'      => $this->regionalArchive ? [] : $this->getUpcomingFixtures($excluded),
             'seoRecent'        => $this->getRecentFixtures($excluded),

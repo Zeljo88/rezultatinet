@@ -1,4 +1,4 @@
-<section id="tablica" tabindex="-1" aria-labelledby="naslov-tablice" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111]">
+<section id="tablica" tabindex="-1" aria-labelledby="naslov-tablice" class="league-standing mb-6 rounded-xl border border-[#2a2a2a] bg-[#111]">
     <div class="px-4 py-3">
         <h2 id="naslov-tablice" class="text-lg font-bold text-white">Tablica {{ $tableDisplay['genitive'] }}</h2>
         @if($seasonStandings->isEmpty())
@@ -43,6 +43,7 @@
                         <tr>
                             <td class="px-2 py-2">{{ $row->rank ?? '–' }}</td>
                             <th scope="row" class="px-2 text-left font-semibold text-white">
+                                @if($row->team?->logo_url)<img class="club-crest" src="{{ $row->team->logo_url }}" alt="" loading="lazy" onerror="this.hidden=true">@endif
                                 @if($row->team?->slug && $row->team?->name)
                                     <a href="{{ route('team.page', ['slug' => $row->team->slug]) }}" class="hover:text-[#CCFF00]">{{ $row->team->name }}</a>
                                 @else
