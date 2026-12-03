@@ -17,10 +17,15 @@ final class CompetitionNames
         26409 => 'Bor 1919',
     ];
 
+    public static function prva2026Name(Team $team): ?string
+    {
+        return self::PRVA_2026[$team->api_team_id] ?? null;
+    }
+
     public static function team(?Team $team, ?League $league, ?int $season): ?string
     {
         if ($team && (int) $league?->api_league_id === 287 && $season === 2026) {
-            return self::PRVA_2026[$team->api_team_id] ?? $team->name;
+            return self::prva2026Name($team) ?? $team->name;
         }
 
         return $team?->name;

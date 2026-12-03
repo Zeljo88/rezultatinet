@@ -230,6 +230,9 @@
                 <a href="/liga/hnl" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold flex-shrink-0 {{ request()->is('liga/hnl') ? 'bg-[#CCFF00] text-black' : 'bg-[#2a2a2a] text-gray-300 hover:text-white' }} transition">
                     🇭🇷 HNL
                 </a>
+                @if(request()->is('/', 'nogomet') && \App\Support\LeagueScorerData::hnlAvailable())
+                    <a href="/liga/hnl/strijelci" class="px-3 py-2 rounded-full text-xs font-semibold text-[#CCFF00]">Strijelci HNL-a</a>
+                @endif
                 <a href="/liga/first-nl-hrvatska" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold flex-shrink-0 {{ request()->is('liga/first-nl-hrvatska') ? 'bg-[#CCFF00] text-black' : 'bg-[#2a2a2a] text-gray-300 hover:text-white' }} transition">
                     🇭🇷 Prva NL
                 </a>
@@ -316,6 +319,9 @@
                 <a href="/liga/hnl" class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[#1a1a1a] transition text-sm {{ request()->is('liga/hnl') ? 'text-[#CCFF00] font-bold' : 'text-gray-300' }}">
                     🇭🇷 HNL
                 </a>
+                @if(request()->is('/', 'nogomet') && \App\Support\LeagueScorerData::hnlAvailable())
+                    <a href="/liga/hnl/strijelci" class="block px-2 py-2 text-sm text-[#CCFF00] hover:underline">Strijelci HNL-a</a>
+                @endif
                 <a href="/liga/first-nl-hrvatska" class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[#1a1a1a] transition text-sm {{ request()->is('liga/first-nl-hrvatska') ? 'text-[#CCFF00] font-bold' : 'text-gray-300' }}">
                     🇭🇷 Prva NL
                 </a>

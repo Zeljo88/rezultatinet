@@ -6,6 +6,7 @@ use App\Models\League;
 use App\Models\Standing;
 use App\Models\Team;
 use App\Support\FootballFixtureStatus;
+use App\Support\CompetitionNames;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use Illuminate\Database\Eloquent\Builder;
@@ -113,9 +114,9 @@ class TeamPage extends Component
             'status_short'   => $f->status_short,
             'league_name'    => $f->league?->name,
             'league_logo'    => $f->league?->logo_url,
-            'home_team_name' => $f->homeTeam?->name ?? 'N/A',
+            'home_team_name' => CompetitionNames::side($f, 'home') ?? 'N/A',
             'home_team_logo' => $f->homeTeam?->logo_url,
-            'away_team_name' => $f->awayTeam?->name ?? 'N/A',
+            'away_team_name' => CompetitionNames::side($f, 'away') ?? 'N/A',
             'away_team_logo' => $f->awayTeam?->logo_url,
             'score_home'     => $sh,
             'score_away'     => $sa,
@@ -131,7 +132,7 @@ class TeamPage extends Component
 
     public function render()
     {
-        $teamName = $this->team->name;
+        $teamName = CompetitionNames::prva2026Name($this->team) ?? $this->team->name;
         $metaTitle = "{$teamName} — Rezultati, Raspored i Statistike — rezultati.net";
         $metaDescription = "Sve o {$teamName}: live rezultati, raspored utakmica, statistike igrača i pozicija u tablici na rezultati.net.";
         // Use team logo as og:image if available
@@ -150,7 +151,7 @@ class TeamPage extends Component
             json_encode($breadcrumb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT),
         ];
 
-        return view('livewire.team-page', ['hnl' => $this->hnlSummary()])
+        return view('livewire.team-page', ['hnl' => $this->hnlSummary(), 'teamName' => $teamName])
             ->layout('layouts.app', [
                 'metaTitle'       => $metaTitle,
                 'metaDescription' => $metaDescription,

@@ -5,8 +5,12 @@
             <img src="{{ $team->logo_url }}" class="w-16 h-16 object-contain" alt="{{ $team->name }}" loading="lazy">
         @endif
         <div>
-            <h1 class="text-2xl font-black text-white">{{ $team->name }} — Rezultati i Statistike</h1>
-            <p class="text-gray-500 text-sm mt-0.5">Rezultati i raspored</p>
+            <h1 class="text-2xl font-black text-white">{{ $teamName }} — Rezultati i Statistike</h1>
+            @if($teamName !== $team->name)
+                <p class="text-gray-400 text-sm mt-0.5">Prva liga Srbije 2026/27 · U evidenciji i kao {{ $team->name }}</p>
+            @else
+                <p class="text-gray-500 text-sm mt-0.5">Rezultati i raspored</p>
+            @endif
         </div>
     </div>
 
