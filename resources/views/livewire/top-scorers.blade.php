@@ -19,13 +19,13 @@
                 <div class="flex flex-wrap gap-3 text-sm text-[#CCFF00]">
                     <a href="/liga/{{ $selected }}" class="hover:underline">Tablica</a>
                     <a href="/liga/{{ $selected }}/raspored" class="hover:underline">Raspored</a>
-                    @if(isset($boards['verified']) || isset($boards['goals']))
+                    @if(isset($boards['goals']))
                         <a href="/liga/{{ $selected }}/strijelci" class="hover:underline">{{ $selected === 'hnl' ? 'Strijelci HNL-a' : 'Strijelci lige' }}</a>
                     @endif
                 </div>
             </div>
             @if(count($boards) > 1)
-                <nav aria-label="Statistika igrača" class="flex flex-wrap gap-2 px-4 pt-3">
+                <nav aria-label="Statistika igrača" class="flex flex-wrap gap-2 px-4 py-3">
                     @foreach($boards as $key => $data)
                         <a href="/strijelci?liga={{ $selected }}&amp;prikaz={{ $key }}"
                            @if($metric === $key) aria-current="page" @endif
@@ -34,11 +34,7 @@
                 </nav>
             @endif
             <div class="overflow-x-auto">
-                @if($metric === 'verified')
-                    @include('livewire.partials.verified-hnl-scorers', ['hnlTable' => $boards[$metric]])
-                @else
-                    @include('livewire.partials.scorer-board', ['board' => $boards[$metric]])
-                @endif
+                @include('livewire.partials.scorer-board', ['board' => $boards[$metric]])
             </div>
         </section>
     @endif

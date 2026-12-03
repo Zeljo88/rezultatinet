@@ -18,9 +18,9 @@ class TopScorers extends Component
         $boards = $leagues[$selected]['boards'] ?? [];
         $tab = request()->query('prikaz');
         $metric = is_string($tab) && isset($boards[$tab]) ? $tab : array_key_first($boards);
-        $labels = ['verified' => 'Cijela lista HNS-a', 'goals' => isset($boards['verified']) ? 'Vodeći · API-Football' : 'Strijelci', 'assists' => 'Asistenti'];
+        $labels = ['goals' => 'Strijelci', 'assists' => 'Asistenti'];
         $title = "Nogometni strijelci $season";
-        $description = "Poredak nogometnih strijelaca za sezonu $season. Golovi, klubovi, dostupne asistencije i datum podataka po ligi.";
+        $description = "Pogledajte najbolje nogometne strijelce i asistente za sezonu $season. Odaberite ligu za poredak igrača, klubove i broj golova.";
 
         return view('livewire.top-scorers', compact('season', 'leagues', 'selected', 'boards', 'metric', 'labels'))
             ->layout('layouts.app', [

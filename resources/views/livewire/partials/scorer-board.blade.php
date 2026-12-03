@@ -1,7 +1,3 @@
-<p class="px-4 py-3 text-sm text-gray-300">
-    API-Football · Preuzeto {{ \Illuminate\Support\Carbon::parse($board['fetched'])->timezone('Europe/Zagreb')->format('d.m.Y. H:i T') }}
-    · Broj prikazanih igrača: {{ count($board['rows']) }}
-</p>
 <table class="w-full text-sm text-left">
     <thead class="text-gray-400"><tr>
         <th class="px-3 py-2">#</th><th>Igrač</th><th>Klub</th>

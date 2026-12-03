@@ -177,7 +177,7 @@ class MatchAnchorsTest extends MatchTimeUiTest
         $this->assertSame($ids, array_values(array_unique($ids)));
     }
 
-    public function test_home_links_to_verified_hnl_scorers_with_and_without_a_match_today(): void
+    public function test_home_links_to_api_hnl_scorers_with_and_without_a_match_today(): void
     {
         Carbon::setTestNow('2026-12-03 12:00:00 UTC');
         DB::table('leagues')->where('id', 1)->update(['api_league_id' => 210, 'name' => 'HNL']);
@@ -186,6 +186,10 @@ class MatchAnchorsTest extends MatchTimeUiTest
                 'league_id' => 1, 'season' => 2026, 'home_team_id' => 1506,
                 'away_team_id' => 1507, 'kick_off' => $date, 'status_short' => $status]);
         }
+        \Illuminate\Support\Facades\Storage::fake('local')->put('scorer-boards/2026/hnl-goals.json',
+            json_encode(['fetched' => now()->toIso8601String(), 'rows' => [
+                ['rank' => 1, 'name' => 'Player', 'club' => 'Club', 'value' => 13],
+            ]]));
         $link = '//a[@href="/liga/hnl/strijelci" and normalize-space(.)="Strijelci HNL-a"]';
         $today = $this->xpath($this->get('/')->assertOk()->getContent());
         $this->assertCount(1, $today->query('//main//header'.$link));
