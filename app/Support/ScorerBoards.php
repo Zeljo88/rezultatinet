@@ -19,6 +19,13 @@ final class ScorerBoards
 
     public const ENDPOINTS = ['goals' => 'topscorers', 'assists' => 'topassists'];
 
+    private const BOARD_SIZE = 20;
+
+    public static function isPartial(array $board): bool
+    {
+        return count($board['rows']) < self::BOARD_SIZE;
+    }
+
     public static function season(): int
     {
         $today = now('Europe/Zagreb');
@@ -77,7 +84,7 @@ final class ScorerBoards
     public static function publish(string $slug, int $season, string $metric, array $items): bool
     {
         $id = LeagueRoute::id($slug);
-        if (!$items || count($items) > 20 || !in_array($slug, self::SLUGS, true) || !isset(self::ENDPOINTS[$metric])) {
+        if (!$items || count($items) > self::BOARD_SIZE || !in_array($slug, self::SLUGS, true) || !isset(self::ENDPOINTS[$metric])) {
             return false;
         }
         $rows = [];

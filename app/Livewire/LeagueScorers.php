@@ -56,6 +56,8 @@ class LeagueScorers extends Component
         $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi i poredak strijelaca na rezultati.net.";
         if (!$board) {
             $metaDescription = "{$leagueName} {$season} — dostupnost podataka o strijelcima.";
+        } elseif (ScorerBoards::isPartial($board)) {
+            $metaDescription = "{$leagueName} {$season} — djelomični podaci o strijelcima, klubovima i golovima.";
         }
         $canonicalUrl = url("/liga/{$this->slug}/strijelci");
 
