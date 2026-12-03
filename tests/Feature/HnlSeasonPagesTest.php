@@ -172,7 +172,11 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         $this->get('/strijelci?liga=snl&prikaz=assists')->assertOk()->assertSee('Player 373')->assertSee('Asistencije')
             ->assertDontSee('liga=prva-liga-fbih');
         $this->get('/liga/snl/strijelci')->assertOk()->assertSee('Player 373')->assertSee('prikaz=assists');
-        $this->get('/liga/prva-liga-rs/strijelci')->assertOk()->assertSee('Player 317')->assertDontSee('prikaz=assists');
+        $short = $this->get('/liga/prva-liga-rs/strijelci')->assertOk()->assertSee('Player 317')
+            ->assertSee('Podaci su djelomični')->assertDontSee('prikaz=assists');
+        $this->assertCount(3, $this->xpath($short->getContent())->query('//main//thead/tr/th'));
+        $this->get('/strijelci?liga=prva-liga-rs')->assertSee('Podaci su djelomični');
+        $this->assertFalse(\App\Support\ScorerBoards::isPartial(['rows' => array_fill(0, 20, [])]));
         $this->get('/sitemap-leagues.xml')->assertSee('/liga/snl/strijelci')->assertDontSee('/liga/prva-liga-fbih/strijelci');
         $this->travel(70)->hours();
         $this->artisan('sync:top-scorers')->assertSuccessful();
