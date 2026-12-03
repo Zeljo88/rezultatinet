@@ -4,12 +4,26 @@ namespace App\Support;
 
 use App\Models\Fixture;
 use App\Models\League;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 class LeagueSeason
 {
     public const FALLBACK = 'Aktuelna sezona';
     public const RECENT_DAYS = 45;
     public const RESULTS = ['FT', 'AET', 'PEN'];
+
+    /** Latest season with a completed match, keyed by league. A winter break cannot expire results. */
+    public static function completedSeasons(iterable $leagueIds, CarbonInterface $now): Collection
+    {
+        return Fixture::whereIn('league_id', collect($leagueIds)->all())
+            ->whereBetween('season', [1000, 9998])
+            ->whereIn('status_short', self::RESULTS)
+            ->where('kick_off', '<=', $now)
+            ->groupBy('league_id')
+            ->selectRaw('league_id, MAX(season) AS latest')
+            ->pluck('latest', 'league_id')->map(fn ($year) => (int) $year);
+    }
 
     public static function requiresRecentFixtures(string $slug): bool
     {

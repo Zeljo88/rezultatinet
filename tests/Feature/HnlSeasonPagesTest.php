@@ -79,8 +79,8 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
     public function test_result_sitemap_matches_rendered_season_and_omits_empty_pages(): void
     {
         $path = '/liga/hnl/raspored?prikaz=rezultati';
-        $this->fixture(2025, '2026-05-01 12:00:00', 'FT');
         $this->fixture(2026, '2026-11-29 12:00:00', 'NS');
+        $this->fixture(2027, '2027-08-01 12:00:00', 'FT');
         $this->get($path)->assertOk()->assertSee('noindex, follow');
         $this->get('/sitemap-leagues.xml')->assertOk()->assertDontSee($path, false);
         $this->fixture(2026, '2026-11-28 12:00:00', 'PEN');
@@ -88,6 +88,32 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
             ->assertDontSee('noindex, follow');
         $xml = $this->get('/sitemap-leagues.xml')->assertOk()->assertDontSee('stranica=')->getContent();
         $this->assertSame(1, substr_count($xml, $path));
+        Http::assertNothingSent();
+    }
+
+    public function test_winter_results_and_sitemap_survive_until_a_new_season_has_a_finished_game(): void
+    {
+        DB::statement('ALTER TABLE leagues ADD COLUMN country TEXT');
+        DB::table('leagues')->insert(['id' => 373, 'api_league_id' => 373, 'name' => '1. SNL', 'country' => 'Slovenia']);
+        foreach (['hnl' => 835, 'snl' => 373] as $slug => $league) {
+            $path = "/liga/{$slug}/raspored?prikaz=rezultati";
+            $game = ['league_id' => $league, 'home_team_id' => 1, 'away_team_id' => 2];
+            DB::table('fixtures')->insert($game + ['season' => 2026, 'kick_off' => '2026-12-06 14:00:00', 'status_short' => 'FT']);
+            DB::table('fixtures')->insert($game + ['season' => 2026, 'kick_off' => '2027-01-30 14:00:00', 'status_short' => 'NS']);
+            $next = DB::table('fixtures')->insertGetId($game + ['season' => 2027, 'kick_off' => '2027-08-01 14:00:00', 'status_short' => 'NS']);
+            foreach (['2027-01-20', '2027-01-29', '2027-08-02'] as $day) {
+                $this->travelTo(Carbon::parse($day.' 12:00 UTC'));
+                Livewire::flushState();
+                $this->get($path)->assertOk()->assertSee('Rezultati 2026/27')->assertSee('06.12.2026')
+                    ->assertDontSee('Rezultati 2027/28')->assertDontSee('noindex, follow')
+                    ->assertSee('rel="canonical" href="'.url($path).'"', false);
+                $this->assertSame(1, substr_count($this->get('/sitemap-leagues.xml')->assertOk()->getContent(), $path));
+            }
+            DB::table('fixtures')->where('id', $next)->update(['status_short' => 'AET']);
+            Livewire::flushState();
+            $this->get($path)->assertOk()->assertSee('Rezultati 2027/28')->assertDontSee('06.12.2026');
+            $this->get('/sitemap-leagues.xml')->assertOk()->assertSee($path, false);
+        }
         Http::assertNothingSent();
     }
 

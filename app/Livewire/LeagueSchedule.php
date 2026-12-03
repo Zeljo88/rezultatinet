@@ -148,8 +148,12 @@ class LeagueSchedule extends Component
         $regional = LeagueRoute::regional($this->slug);
         $recentSeasonOnly = LeagueSeason::requiresRecentFixtures($this->slug);
         $now = now();
-        $latestResult = $recentSeasonOnly ? null : $this->latestResult($now);
-        $fixtureSeason = $recentSeasonOnly ? LeagueSeason::recentStart($this->league) : $latestResult?->season;
+        $latestResult = $recentSeasonOnly || $this->resultsOnly ? null : $this->latestResult($now);
+        $fixtureSeason = match (true) {
+            $this->resultsOnly => LeagueSeason::completedSeasons([$this->league->id], $now)->get($this->league->id),
+            $recentSeasonOnly => LeagueSeason::recentStart($this->league),
+            default => $latestResult?->season,
+        };
         $fixtureSeason = $fixtureSeason === null ? null : (int) $fixtureSeason;
         $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS));
         $leagueRound = $this->resultsOnly ? null : LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
