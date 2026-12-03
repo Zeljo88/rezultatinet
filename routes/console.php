@@ -112,8 +112,10 @@ Schedule::job(new FixZombieFixtures)
 // Re-enable only as dailyAt('03:00') with --days=1 limit.
 // Schedule::command('sync:events-backfill')->hourly();
 
-// ❌ PAUSED — top scorers weekly (low priority)
-// Schedule::command('sync:top-scorers')->weeklyOn(1, '03:00')->name('sync-top-scorers');
+// The command checks a persistent 72-hour deadline before any provider request.
+if (config('api_football.budgets.scorers', 0) > 0) {
+    Schedule::command('sync:top-scorers')->hourlyAt(15)->timezone('UTC')->name('sync-top-scorers');
+}
 
 // ❌ PAUSED — lineups every 30 min (1,100+ calls/day, filter not sufficient)
 // Lineups are now dispatched only from FetchLiveFixtures for live top-league matches.

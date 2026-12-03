@@ -128,6 +128,60 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_scorer_overview_and_capped_refresh(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Sleep::fake();
+        $this->travelTo(Carbon::parse('2026-12-03 15:15 UTC'));
+        $this->get('/strijelci')->assertOk()->assertSee('noindex, follow')->assertDontSee('06:00');
+        $this->fixture(2026, '2026-11-29 17:00:00', 'FT');
+        $page = $this->get('/strijelci')->assertOk()->assertSee('Nogometni strijelci 2026/27')
+            ->assertSee('01.12.2026.')->assertSee('29.11.2026.')->assertSee('/liga/hnl/strijelci')
+            ->assertDontSee('prikaz=assists')->assertDontSee('liga=premier-league');
+        $this->assertCount(91, $this->xpath($page->getContent())->query('//main//tbody/tr'));
+        DB::table('leagues')->insert(['id' => 806, 'api_league_id' => 39, 'name' => 'Premier League', 'current_season' => 2025]);
+        $quota = $this->mock(\App\Contracts\ApiFootballQuotaStore::class);
+        $quota->shouldReceive('reserve')->with('scorers', 'SyncTopScorers')->andReturn(['allowed' => true]);
+        $quota->shouldReceive('record');
+        $item = static fn ($id, $player) => ['player' => ['id' => $player, 'name' => 'Player '.$player],
+            'statistics' => [['league' => ['id' => $id, 'season' => 2026], 'team' => ['name' => 'Team '.$id],
+                'goals' => ['total' => 4, 'assists' => 2]]]];
+        $response = static fn ($id) => ['parameters' => ['league' => $id, 'season' => 2026], 'errors' => [],
+            'results' => 2, 'response' => [$item($id, 1), $item($id, 2)]];
+        Http::fakeSequence()->push($response(210))->push($response(39))->push($response(210))->push($response(39))
+            ->push([], 503)->push($response(210))->push($response(39));
+        config(['api_football.budgets.scorers' => 0, 'api_football.retry_base_ms' => 0]);
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertNothingSent();
+        config(['api_football.budgets.scorers' => 20]);
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertSentCount(4);
+        $this->get('/strijelci')->assertSee('Dion Drena Beljo')->assertSee('liga=premier-league');
+        $this->get('/strijelci?liga=premier-league&prikaz=assists')->assertSee('Player 1')->assertSee('Team 39')
+            ->assertSee('Asistencije')->assertSee('03.12.2026.')->assertDontSee('Dion Drena Beljo');
+        $this->get('/liga/premier-league/strijelci')->assertOk()->assertSee('2026/27')->assertSee('Player 2');
+        $this->get('/sitemap-leagues.xml')->assertSee('/liga/premier-league/strijelci')->assertSee('/strijelci</loc>', false);
+        $class = \App\Support\ScorerBoards::class;
+        $before = $class::read('premier-league', 2026);
+        $this->assertSame([1, 1], array_column($before['rows'], 'rank'));
+        foreach ([[], [$item(39, 1)], [$item(210, 1)], [$item(39, 1), $item(39, 1)]] as $invalid) {
+            $this->assertFalse($class::publish('premier-league', 2026, 'goals', $invalid));
+        }
+        $this->assertFalse($class::publish('premier-league', 2025, 'goals', [$item(39, 1)]));
+        $this->travel(71)->hours();
+        $this->artisan('sync:top-scorers')->assertSuccessful();
+        Http::assertSentCount(4);
+        $this->travel(1)->hours();
+        config(['api_football.budgets.scorers' => 2]);
+        $this->artisan('sync:top-scorers')->assertFailed();
+        Http::assertSentCount(6);
+        $this->assertSame($before, $class::read('premier-league', 2026));
+        $this->travelTo(Carbon::parse('2027-01-25 12:00 UTC'));
+        $this->get('/strijelci')->assertSee('Dion Drena Beljo');
+        $this->travelTo(Carbon::parse('2027-08-01 12:00 UTC'));
+        $this->get('/strijelci')->assertSee('noindex, follow')->assertDontSee('Player 1')->assertDontSee('Dion Drena Beljo');
+    }
+
     public function test_verified_hnl_scorers_and_sitemap_use_the_same_season_data(): void
     {
         $this->travelTo(Carbon::parse('2026-12-01 10:00 UTC'));

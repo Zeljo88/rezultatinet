@@ -4,6 +4,7 @@ use App\Support\FootballFixtureStatus;
 use App\Support\MatchRoute;
 use App\Support\SitemapLeaguePolicy;
 use App\Support\LeagueScorerData;
+use App\Support\ScorerBoards;
 use App\Livewire\MatchDetail;
 use App\Livewire\LeaguePage;
 use App\Livewire\TopScorers;
@@ -123,7 +124,9 @@ Route::get('/sitemap-leagues.xml', function () {
         $urls->push(['loc' => url('/liga/aba-liga'), 'changefreq' => 'daily', 'priority' => '0.8']);
     }
     $urls->push(['loc' => url('/blog'),             'changefreq' => 'daily',  'priority' => '0.9']);
-    $urls->push(['loc' => url('/strijelci'),   'changefreq' => 'daily',   'priority' => '0.8']);
+    if (ScorerBoards::overview(ScorerBoards::season())) {
+        $urls->push(['loc' => url('/strijelci'), 'changefreq' => 'weekly', 'priority' => '0.8']);
+    }
     $urls->push(['loc' => url('/igraci/balkan'), 'changefreq' => 'weekly', 'priority' => '0.7']);
 
     // Canonical league landing pages and supported sub-pages.

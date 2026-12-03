@@ -87,7 +87,7 @@ class ApiFootballGateway
                                 throw new \RuntimeException('hnl_body_bound');
                             }
                         },
-                    ] : ($caller === 'StaleFixtureReconciliation' ? ['allow_redirects' => false] : []))
+                    ] : ($caller === 'StaleFixtureReconciliation' || $endpointClass === 'scorers' ? ['allow_redirects' => false] : []))
                     ->withRequestMiddleware(function ($request) use ($hnlDaily, $dailyUtcSlot, &$dailyPhysical, $beforePhysical) {
                         if ($hnlDaily) {
                             $beforePhysical();
