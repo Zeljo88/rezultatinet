@@ -64,6 +64,7 @@ class LeagueScorers extends Component
             'leagueName' => $leagueName,
             'regionalLeague' => $regional,
             'board' => $board,
+            'hasAssists' => ScorerBoards::read($this->slug, ScorerBoards::season(), 'assists') !== null,
         ])->layout('layouts.app', [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,

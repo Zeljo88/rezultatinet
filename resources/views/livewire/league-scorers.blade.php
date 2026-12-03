@@ -6,6 +6,10 @@
         <h2 class="text-base font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
             Lista strijelaca — {{ $leagueName }} {{ $season }}
         </h2>
+        @if($hasAssists)
+            <a href="/strijelci?liga={{ $slug }}&amp;prikaz=assists"
+               class="inline-block px-4 py-3 text-sm font-semibold text-[#CCFF00] hover:underline">Asistenti</a>
+        @endif
         @if($board)
             @include('livewire.partials.scorer-board', ['metric' => 'goals'])
         @else
