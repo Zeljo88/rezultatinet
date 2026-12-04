@@ -58,7 +58,7 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
             $table->unique(['league_id', 'team_id', 'season']);
         });
         DB::table('leagues')->insert([
-            ['id' => 1, 'api_league_id' => 135, 'name' => 'Serie A', 'current_season' => 2025],
+            ['id' => 1, 'api_league_id' => 99999, 'name' => 'Legacy manual league', 'current_season' => 2025],
             ['id' => 2, 'api_league_id' => 140, 'name' => 'La Liga', 'current_season' => 2025],
         ]);
         DB::table('teams')->insert([
@@ -72,7 +72,7 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
         ]);
     }
 
-    private function table(int $season, int $leagueId = 135): array
+    private function table(int $season, int $leagueId = 99999): array
     {
         $all = ['played' => 1, 'win' => 1, 'draw' => 0, 'lose' => 0, 'goals' => ['for' => 1, 'against' => 0]];
         $rows = [
@@ -108,7 +108,7 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
         $team = DB::table('teams')->find(1);
         Http::fake(fn (Request $request) => Http::response((int) $request['season'] === $season ? $this->table($season) : ['response' => []]));
 
-        $this->artisan('sync:standings --league=135')->assertSuccessful();
+        $this->artisan('sync:standings --league=99999')->assertSuccessful();
         $this->assertSame($archive, $this->checksum($season));
         $this->assertEquals($team, DB::table('teams')->find(1));
         $this->assertDatabaseHas('standings', ['league_id' => 1, 'season' => $season, 'team_id' => 1, 'points' => 3, 'home_win' => 1]);
@@ -116,7 +116,7 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
         $after = $this->checksum();
 
         $this->travel(1)->day();
-        $this->artisan('sync:standings --league=135')->assertSuccessful();
+        $this->artisan('sync:standings --league=99999')->assertSuccessful();
         $this->assertSame($after, $this->checksum());
         $this->assertSame([...$attempts, ...$attempts], Http::recorded()->map(fn (array $pair) => (int) $pair[0]['season'])->all());
     }
@@ -125,11 +125,11 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
     {
         $before = $this->checksum();
         Http::fakeSequence()->push($this->table(2025, 140))->push($this->table(2026))->whenEmpty(Http::response(['response' => []]));
-        $this->artisan('sync:standings --league=135')->assertFailed();
+        $this->artisan('sync:standings --league=99999')->assertFailed();
         $this->assertSame($before, $this->checksum());
-        $this->artisan('sync:standings --league=135')->assertFailed();
+        $this->artisan('sync:standings --league=99999')->assertFailed();
         $this->assertSame($before, $this->checksum());
-        $this->artisan('sync:standings --league=135')->expectsOutput('No standings found for Serie A')->assertSuccessful();
+        $this->artisan('sync:standings --league=99999')->expectsOutput('No standings found for Legacy manual league')->assertSuccessful();
         $this->assertSame($before, $this->checksum());
         Http::assertSentCount(5);
     }
@@ -140,7 +140,7 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
         DB::statement("CREATE TRIGGER fail_late BEFORE INSERT ON standings WHEN NEW.team_id = 3 BEGIN SELECT RAISE(ABORT, 'late standings failure'); END");
         Http::fake(fn () => Http::response($this->table(2025)));
         try {
-            $this->artisan('sync:standings --league=135')->run();
+            $this->artisan('sync:standings --league=99999')->run();
             $this->fail('Expected the second row to fail during the import.');
         } catch (QueryException $exception) {
             $this->assertStringContainsString('late standings failure', $exception->getMessage());
@@ -153,10 +153,18 @@ class StandingsArchiveSafetyTest extends IsolatedSchemaTestCase
 
     public function test_generic_readers_show_one_stored_season_and_bypass_the_old_cache(): void
     {
+        DB::table('leagues')->where('id', 1)->update(['api_league_id' => 135, 'name' => 'Serie A']);
         Cache::put('standings:1', [['team_name' => 'Mixed cache']]);
         DB::table('standings')->insert(['league_id' => 1, 'team_id' => 1, 'season' => 2026, 'rank' => 1, 'points' => 29, 'home_win' => 5]);
         Livewire::test(LeaguePage::class, ['slug' => 'serie-a'])->call('setView', 'standings')
             ->assertSee('Tablica 2026/27')->assertSee('Shared Club')->assertDontSee('Archive Club')->assertDontSee('Mixed cache');
+        Livewire::flushState();
+        $this->get('/liga/serie-a?sezona=2025')->assertOk()
+            ->assertSee('Tablica 2025/26')->assertSee('Archive Club')->assertDontSee('Shared Club')
+            ->assertSee('href="'.url('/liga/serie-a?sezona=2025').'"', false)
+            ->assertDontSee('aria-label="Pregled lige"', false);
+        Livewire::flushState();
+        $this->get('/liga/serie-a')->assertOk()->assertSee('Shared Club')->assertDontSee('Archive Club');
         Livewire::test(LeagueTable::class, ['slug' => 'serie-a'])
             ->assertSee('2026/27')->assertSet('standings.0.points', 29)->assertDontSee('Archive Club');
         Livewire::test(TablePage::class, ['leagueSlug' => 'serie-a'])->call('switchTab', 'home')

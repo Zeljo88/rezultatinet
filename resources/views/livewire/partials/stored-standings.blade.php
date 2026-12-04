@@ -8,7 +8,7 @@
         </p>
     @else
         @php($storedSeason = $slug === 'major-league-soccer' ? (string) $standings[0]['season'] : \App\Support\LeagueSeason::format($standings[0]['season']))
-        <h2 class="px-4 py-3 font-bold">Tablica {{ $storedSeason }} @if($storedSeason !== $seasonLabel) · Posljednji dostupni poredak @endif</h2>
+        <h2 class="px-4 py-3 font-bold">Tablica {{ $storedSeason }} @if(!empty($storedArchive)) · Arhiva @elseif($storedSeason !== $seasonLabel) · Posljednji dostupni poredak @endif</h2>
         <div class="overflow-x-auto">
             <table>
                 <thead><tr>

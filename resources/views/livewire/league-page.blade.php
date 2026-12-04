@@ -27,10 +27,11 @@
     @php
         $archiveLink = $tableArchiveUrl ?? null;
         $inArchive = !empty($showTableArchive) && $archiveLink;
-        $displaySeason = $inArchive ? '2025/26' : ($standingsLabel ?? $seasonLabel);
+        $displaySeason = $inArchive ? '2025/26' : ($headingSeason ?? $standingsLabel ?? $seasonLabel);
         $currentLink = route('league.page', $slug).'#tablica';
         $currentLabel = 'Aktualna tablica';
         $archiveText = in_array($slug, ['snl', 'superliga-srbija', 'prva-liga-srbija'], true) ? 'Arhiva 2025/26' : 'Konačna tablica 2025/26';
+        if (!$useHnl && !isset($seasonStandings)) $archiveText = 'Tablica 2025/26';
     @endphp
     @if($useHnl)
         @php
@@ -180,6 +181,7 @@
         @include('livewire.partials.stored-standings')
     @endif
 
+    @if(empty($storedArchive))
         <h2 id="utakmice" tabindex="-1" class="league-games-title">Utakmice @if($inArchive) · {{ $seasonLabel }} @endif</h2>
         @if(!empty($leagueRound))
             @include('livewire.partials.league-round', ['season' => $seasonLabel])
@@ -340,5 +342,6 @@
 
     </div>
     {{-- END SEO CONTENT BLOCKS --}}
+    @endif
     @endif
 </div>

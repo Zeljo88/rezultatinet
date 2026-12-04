@@ -2,6 +2,7 @@
 
 return [
     'hnl_daily_enabled' => env('API_FOOTBALL_HNL_DAILY_ENABLED', false),
+    'expanded_standings' => env('API_FOOTBALL_EXPANDED_STANDINGS', false),
     'enabled_sports' => array_values(array_filter(array_map('trim', explode(',', (string) env('SPORT_PROVIDER_ALLOWLIST', 'football'))))),
     'base_url' => 'https://v3.football.api-sports.io',
     'timeout' => (int) env('API_FOOTBALL_TIMEOUT', 15),
@@ -31,6 +32,7 @@ return [
         'schedule' => [
             'near' => env('API_FOOTBALL_CALENDAR_SCHEDULE_NEAR', false),
             'week' => env('API_FOOTBALL_CALENDAR_SCHEDULE_WEEK', false),
+            'public_week' => env('API_FOOTBALL_CALENDAR_SCHEDULE_PUBLIC_WEEK', false),
             'month' => env('API_FOOTBALL_CALENDAR_SCHEDULE_MONTH', false),
         ],
         'lock_store' => env('API_FOOTBALL_CALENDAR_LOCK_STORE', 'redis'),

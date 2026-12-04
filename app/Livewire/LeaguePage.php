@@ -14,6 +14,7 @@ use App\Support\LeagueRound;
 use App\Support\LeagueSummary;
 use App\Support\HnlStandingsSplits;
 use App\Support\LeagueRoute;
+use App\Support\SitemapLeaguePolicy;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use Livewire\Component;
@@ -82,6 +83,9 @@ class LeaguePage extends Component
 
     #[Locked]
     public bool $regionalArchive = false;
+
+    #[Locked]
+    public bool $storedArchive = false;
 
     // Request-local only: never trust a hydrated public season value.
     private ?string $recentSeasonLabel = null;
@@ -197,6 +201,7 @@ class LeaguePage extends Component
         $this->bihArchive = $slug === 'premijer-liga-bih' && $archiveRequested;
         $this->laLigaArchive = $slug === 'la-liga' && $archiveRequested;
         $this->premierLeagueArchive = $slug === 'premier-league' && $archiveRequested;
+        $this->storedArchive = $archiveRequested && $this->hasStoredArchive();
         $this->loadFixtures();
         if (!$this->isHnl() && $this->tableDisplay() === null) {
             $this->loadStandings();
@@ -266,6 +271,17 @@ class LeaguePage extends Component
         })->toArray();
     }
 
+    private function hasStoredArchive(): bool
+    {
+        if ($this->isHnl() || $this->tableDisplay() || !in_array($this->slug, SitemapLeaguePolicy::SLUGS, true)) {
+            return false;
+        }
+        $tables = Standing::where('league_id', $this->league->id);
+
+        return (clone $tables)->where('season', self::TABLE_ARCHIVE_SEASON)->exists()
+            && $tables->whereBetween('season', [self::TABLE_ARCHIVE_SEASON + 1, now()->year])->exists();
+    }
+
     public function loadStandings(): void
     {
         if ($this->isHnl()) {
@@ -275,12 +291,16 @@ class LeaguePage extends Component
         }
 
         $leagueId = $this->league->id;
-        $this->standings = Cache::remember("standings:league-page:{$leagueId}", 300, function () use ($leagueId) {
+        $key = "standings:league-page:v2:{$leagueId}".($this->storedArchive ? ':2025' : '');
+        $this->standings = Cache::remember($key, 300, function () use ($leagueId) {
+            $season = $this->storedArchive ? self::TABLE_ARCHIVE_SEASON
+                : Standing::where('league_id', $leagueId)->where('season', '<=', now()->year)->max('season');
             return Standing::with('team')
-                ->forLatestStoredSeason($leagueId)
+                ->where('league_id', $leagueId)->where('season', $season)
                 ->orderBy('rank')
                 ->get()
                 ->map(fn($s) => [
+                    'team_id'       => $s->team_id,
                     'rank'          => $s->rank,
                     'season'        => (int) $s->season,
                     'team_name'     => $s->team?->name ?? 'N/A',
@@ -399,7 +419,7 @@ class LeaguePage extends Component
         if ($this->usesFixtureSeason()) {
             return LeagueSeason::format($this->fixtureSeasonStart());
         }
-        if ($this->isHnl() || isset(self::TABLE_DISPLAY[$this->slug])) {
+        if (in_array($this->slug, SitemapLeaguePolicy::SLUGS, true)) {
             if ($this->recentSeasonLabel === null) {
                 $this->recentSeasonLabel = LeagueSeason::format(LeagueSeason::recentStart($this->league));
             }
@@ -746,7 +766,7 @@ class LeaguePage extends Component
         $season = $this->seasonLabel();
         $leagueRound = $this->regionalArchive ? null : LeagueRound::forPage($this->slug, $this->league, $this->usesFixtureSeason() ? $this->fixtureSeasonStart() : null);
         $excluded = $leagueRound['ids'] ?? [];
-        $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive || $this->regionalArchive;
+        $showTableArchive = $this->bihArchive || $this->laLigaArchive || $this->premierLeagueArchive || $this->regionalArchive || $this->storedArchive;
         $archiveRows = Standing::query()->where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON);
         $hasArchive = match ($this->slug) {
             'prva-liga-srbija' => $archiveRows->count() === 10,
@@ -754,7 +774,7 @@ class LeaguePage extends Component
             'snl' => Fixture::where('league_id', $this->league->id)->where('season', self::TABLE_ARCHIVE_SEASON)->exists(),
             'premijer-liga-bih', 'la-liga' => $archiveRows->exists(),
             'premier-league' => $archiveRows->count() === LeagueStandingsSync::CLUB_COUNTS[39],
-            default => false,
+            default => $this->storedArchive || $this->hasStoredArchive(),
         };
         $tableArchiveUrl = $hasArchive
             ? route('league.page', ['slug' => $this->slug, 'sezona' => self::TABLE_ARCHIVE_SEASON]) : null;
@@ -779,6 +799,7 @@ class LeaguePage extends Component
             $archiveType = $this->slug === 'snl' ? 'Rezultati' : 'Tablica';
             $metaTitle = "{$leagueName} {$archiveType}{$seasonTitle} — Arhiva | rezultati.net";
             $metaDescription = match ($this->slug) {
+                'serie-a', 'first-nl-hrvatska', 'prva-liga-fbih', 'champions-liga', 'europa-liga', 'konferencijska-liga' => "{$subject} — sačuvani poredak klubova i bodovi za odabranu sezonu.",
                 'prva-liga-srbija' => "{$subject} — dostupni arhivski poredak deset klubova i rezultati.",
                 'superliga-srbija' => "{$subject} — konačni poredak osam klubova u skupini za prvaka.",
                 'snl' => "{$subject} — arhiva odigranih utakmica i rezultata.",
@@ -790,15 +811,24 @@ class LeaguePage extends Component
         } elseif ($standingsLabel !== $season || $season === LeagueSeason::FALLBACK) {
             $metaDescription = "{$subject} — posljednja dostupna tablica s poretkom i bodovima klubova. Provjerite i rezultate te raspored utakmica.";
         }
+        $headingType = ($archiveUrl && $this->slug === 'snl') ? 'Arhiva rezultata' : 'Tablica';
+        $headingSeason = $standingsLabel;
+        if (!$showTableArchive && !$this->isHnl() && in_array($this->slug, SitemapLeaguePolicy::SLUGS, true)
+            && (!$hasRows || $standingsLabel !== $season || $season === LeagueSeason::FALLBACK)) {
+            $headingType = 'Rezultati i raspored';
+            $headingSeason = $season;
+            $label = $season === LeagueSeason::FALLBACK ? '' : " {$season}";
+            $metaTitle = "{$leagueName} — Rezultati i raspored{$label} | rezultati.net";
+            $details = $hasRows ? "Posljednja dostupna tablica odnosi se na sezonu {$standingsLabel}."
+                : 'Tablica trenutačno nije dostupna.';
+            $metaDescription = "{$leagueName}{$label} — dostupni rezultati i termini utakmica. {$details}";
+        }
         $ogImage = $this->league->logo_url ?: null;
 
-        $summarySeason = match (true) {
-            $this->isHnl() && !$this->hnlArchive && $this->hnlVenue === 'overall' => $this->hnlSeason(),
-            $this->slug === 'premijer-liga-bih' && !$this->bihArchive => $this->fixtureSeasonStart(),
-            default => null,
-        };
+        $showSummary = !$showTableArchive && !$this->hnlArchive && $this->hnlVenue === 'overall'
+            && in_array($this->slug, SitemapLeaguePolicy::SLUGS, true);
         $data = [
-            'summary'          => $summarySeason ? LeagueSummary::forPage($this->league, $summarySeason, $rows) : null,
+            'summary'          => $showSummary ? LeagueSummary::forPage($this->league, $this->fixtureSeasonStart(), $rows) : null,
             'tableDisplay'     => $tableDisplay,
             'regionalLeague'   => $regional,
             'seasonStandings'  => $seasonStandings,
@@ -809,9 +839,9 @@ class LeaguePage extends Component
             'showTableArchive' => $showTableArchive,
             'seoH1'            => $this->getSeoH1(),
             'seasonLabel'      => $this->seasonLabel(),
-            'headingSeason'    => $standingsLabel,
+            'headingSeason'    => $headingSeason,
             'standingsLabel'   => $standingsLabel,
-            'headingType'      => ($archiveUrl && $this->slug === 'snl') ? 'Arhiva rezultata' : 'Tablica',
+            'headingType'      => $headingType,
             'seoDescription'   => $metaDescription,
             'seoUpcoming'      => $this->regionalArchive ? [] : $this->getUpcomingFixtures($excluded),
             'seoRecent'        => $this->getRecentFixtures($excluded),

@@ -216,6 +216,70 @@ class FixtureCalendarSyncTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_public_week_uses_six_dates_and_never_imports_other_competitions_or_wrong_dates(): void
+    {
+        config()->set('api_football.calendar.enabled', true);
+        config()->set('api_football.calendar.schedule.public_week', true);
+        DB::table('leagues')->insert(['api_league_id' => 999, 'name' => 'Other', 'country' => 'Other', 'current_season' => 2026]);
+        $api = Mockery::mock(ApiFootballService::class);
+        foreach (['2026-09-27', '2026-09-28', '2026-09-29', '2026-09-30', '2026-10-01', '2026-10-02'] as $i => $date) {
+            $game = $this->payload(8100 + $i, 'NS', $date.' 18:00', 2026);
+            $game['league']['round'] = 'Regular Season - '.($i + 1);
+            $other = $game;
+            $other['fixture']['id'] += 100;
+            $other['league']['id'] = 999;
+            $wrongDate = $game;
+            $wrongDate['fixture']['id'] += 200;
+            $wrongDate['fixture']['timestamp'] += 86400;
+            $api->shouldReceive('getCalendarFixturesByDate')->once()->with($date)->andReturn([$game, $other, $wrongDate]);
+        }
+        $this->app->instance(ApiFootballService::class, $api);
+        $this->assertSame(0, Artisan::call('sync:fixture-calendar', ['--window' => 'week']));
+        $this->assertSame(range(8100, 8105), Fixture::orderBy('api_fixture_id')->pluck('api_fixture_id')->map(fn ($id) => (int) $id)->all());
+        Http::assertNothingSent();
+    }
+
+    public function test_public_week_updates_kickoff_without_overwriting_names_scores_or_fixture_identities(): void
+    {
+        $importer = new FixtureCalendarImporter;
+        $game = $this->payload(8200, 'NS', '2026-09-29 16:00', 2026);
+        $game['teams']['home']['name'] = 'Different spelling';
+        $importer->import([$game], true);
+        $id = Fixture::sole()->id;
+        DB::table('fixture_scores')->where('fixture_id', $id)->update(['goals_home' => 1]);
+        $game['fixture']['timestamp'] += 3600;
+        $importer->import([$game], true);
+        $importer->import([$game], true);
+        $this->assertSame($id, Fixture::sole()->id);
+        $this->assertSame('2026-09-29 17:00', Fixture::sole()->kick_off->format('Y-m-d H:i'));
+        $this->assertSame('Home', Fixture::sole()->homeTeam->name);
+        $this->assertSame(1, (int) Fixture::sole()->score->goals_home);
+        $wrongTeam = $game;
+        $wrongTeam['teams']['home']['id'] = 88888;
+        $wrongId = $game;
+        $wrongId['fixture']['id'] = 8201;
+        $result = $importer->import([$wrongTeam, $wrongId], true);
+        $this->assertSame(['calendar_identity_conflict' => 2], $result['failure_reasons']);
+        $this->assertSame($this->homeTeamId, (int) Fixture::sole()->home_team_id);
+        $this->assertDatabaseMissing('teams', ['api_team_id' => 88888]);
+        Fixture::whereKey($id)->update(['status_short' => 'FT']);
+        $this->assertSame(1, $importer->import([$game], true)['protected']);
+        $this->assertSame('FT', Fixture::sole()->status_short);
+    }
+
+    public function test_public_week_schedule_is_opt_in_and_does_not_duplicate_the_week_job(): void
+    {
+        config()->set('api_football.calendar.enabled', true);
+        config()->set('api_football.calendar.schedule', ['public_week' => true]);
+        require base_path('routes/console.php');
+        $events = array_values(array_filter(app(Schedule::class)->events(),
+            static fn ($event) => str_contains((string) $event->command, 'sync:fixture-calendar')));
+        $this->assertCount(1, $events);
+        $this->assertStringContainsString('--window=week', $events[0]->command);
+        $this->assertSame('30 6 * * *', $events[0]->expression);
+        $this->assertSame('UTC', $events[0]->timezone);
+    }
+
     public function test_scheduler_is_absent_by_default_then_registers_exact_utc_windows(): void
     {
         $calendarEvents = fn (): array => array_values(array_filter(
