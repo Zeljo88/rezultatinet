@@ -21,7 +21,7 @@ if (config('api_football.calendar.enabled', false)) {
             ->withoutOverlapping(180);
     }
 
-    if (config('api_football.calendar.schedule.week', false)) {
+    if (config('api_football.calendar.schedule.week', false) || config('api_football.calendar.schedule.public_week', false)) {
         // D+2 through D+7 at 06:30 UTC: 6 logical calls/day.
         Schedule::command('sync:fixture-calendar --window=week')
             ->dailyAt('06:30')

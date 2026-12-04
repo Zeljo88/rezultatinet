@@ -44,7 +44,11 @@
             <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema odigranih utakmica.' : 'Trenutačno nemamo potvrđene rezultate za prikaz.' }}</p>
         @else
             <div class="divide-y divide-[#2a2a2a]">
-                @include('livewire.partials.league-matches', ['matches' => $recentFixtures])
+                @php($compactHistory = !$resultsOnly && !$upcomingFixtures && empty($leagueRound['hasPending']) && $slug !== 'hnl' && count($recentFixtures) > 5)
+                @include('livewire.partials.league-matches', ['matches' => $compactHistory ? array_slice($recentFixtures, 0, 5) : $recentFixtures])
+                @if($compactHistory)
+                    <a class="block px-4 py-3 text-sm text-[#CCFF00] hover:underline" href="/liga/{{ $slug }}/raspored?prikaz=rezultati">Svi dostupni rezultati</a>
+                @endif
             </div>
         @endif
     </section>

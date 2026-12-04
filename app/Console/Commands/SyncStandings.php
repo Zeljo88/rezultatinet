@@ -8,6 +8,7 @@ use App\Models\Team;
 use App\Services\ApiFootballService;
 use App\Services\LeagueStandingsSync;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class SyncStandings extends Command
@@ -18,13 +19,17 @@ class SyncStandings extends Command
 
     protected array $leagueIds = [210, 286, 315, 373, 316, 39, 140, 135, 78, 61, 2, 3, 848, 287, 211];
 
-    // Seasons to try in order
+    private const ADDITIONAL_LEAGUES = [317, 355, 371, 664, 946];
+
+    // Legacy manual imports only. Every scheduled competition uses a season-specific writer.
     protected array $seasons = [2025, 2024, 2026];
 
     public function handle(ApiFootballService $api, LeagueStandingsSync $seasonSync): int
     {
         $specificLeague = $this->option('league');
-        $ids = $specificLeague ? [(int) $specificLeague] : $this->leagueIds;
+        $scheduled = config('api_football.expanded_standings') === true
+            ? [...$this->leagueIds, ...self::ADDITIONAL_LEAGUES] : $this->leagueIds;
+        $ids = $specificLeague ? [(int) $specificLeague] : $scheduled;
         $exitCode = self::SUCCESS;
 
         foreach ($ids as $apiLeagueId) {
@@ -45,6 +50,9 @@ class SyncStandings extends Command
             if (isset(LeagueStandingsSync::CLUB_COUNTS[$apiLeagueId])) {
                 try {
                     $season = $seasonSync->sync($apiLeagueId);
+                    foreach (['league-page:v2', 'league-table', 'table-page'] as $reader) {
+                        Cache::forget("standings:{$reader}:{$league->id}");
+                    }
                     $this->info("{$league->name} standings verified for season {$season}.");
                 } catch (\Throwable $e) {
                     report($e);

@@ -40,7 +40,7 @@ final class FixtureCalendarImporter
      *   row_telemetry: list<array{fixture_id: ?int, league_id: ?int, status: ?string, date_bucket: ?string, reason: string}>,
      *   row_telemetry_total: int, row_telemetry_truncated: int, row_telemetry_limit: int}
      */
-    public function import(array $payload): array
+    public function import(array $payload, bool $publicOnly = false): array
     {
         $result = [
             'rows' => count($payload), 'accepted' => 0, 'upserted' => 0,
@@ -92,7 +92,7 @@ final class FixtureCalendarImporter
 
             try {
                 $outcome = DB::transaction(
-                    function () use ($data, $fixtureId, $league, $homeApiId, $awayApiId, $timestamp, $season, $incomingStatus): string {
+                    function () use ($data, $fixtureId, $league, $homeApiId, $awayApiId, $timestamp, $season, $incomingStatus, $publicOnly): string {
                         $existing = Fixture::where('api_fixture_id', $fixtureId)->lockForUpdate()->first();
                         if ($existing && in_array(FootballFixtureStatus::normalize($existing->status_short), self::PROTECTED_EXISTING_STATUSES, true)) {
                             return 'protected';
@@ -101,8 +101,8 @@ final class FixtureCalendarImporter
                             return 'calendar_status_not_importable';
                         }
 
-                        $homeTeam = $this->persistTeam($homeApiId, $data['teams']['home']);
-                        $awayTeam = $this->persistTeam($awayApiId, $data['teams']['away']);
+                        $homeTeam = $this->persistTeam($homeApiId, $data['teams']['home'], $publicOnly);
+                        $awayTeam = $this->persistTeam($awayApiId, $data['teams']['away'], $publicOnly);
 
                         $attributes = [
                             'league_id' => $league->id,
@@ -118,6 +118,18 @@ final class FixtureCalendarImporter
                             'referee' => $data['fixture']['referee'] ?? null,
                         ];
                         $fixture = Fixture::where('api_fixture_id', $fixtureId)->lockForUpdate()->first();
+                        $created = false;
+                        if ($publicOnly && !$fixture && Fixture::where('league_id', $league->id)
+                            ->where('season', $season)->where('home_team_id', $homeTeam->id)
+                            ->where('away_team_id', $awayTeam->id)
+                            ->where(function ($query) use ($attributes) {
+                                $query->where('kick_off', $attributes['kick_off']);
+                                if (filled($attributes['round'])) {
+                                    $query->orWhere('round', $attributes['round']);
+                                }
+                            })->exists()) {
+                            throw new \DomainException('calendar_identity_conflict');
+                        }
                         if ($fixture && in_array(FootballFixtureStatus::normalize($fixture->status_short), self::PROTECTED_EXISTING_STATUSES, true)) {
                             return 'protected';
                         }
@@ -128,6 +140,23 @@ final class FixtureCalendarImporter
                             if (! $created && in_array(FootballFixtureStatus::normalize($fixture->status_short), self::PROTECTED_EXISTING_STATUSES, true)) {
                                 return 'protected';
                             }
+                        }
+                        if ($publicOnly && !$created) {
+                            // A longer look-ahead may reschedule an existing game, but must
+                            // never reassign a fixture ID, erase scores or replace curated metadata.
+                            foreach (['league_id', 'season', 'home_team_id', 'away_team_id'] as $key) {
+                                if ((int) $fixture->$key !== (int) $attributes[$key]) {
+                                    throw new \DomainException('calendar_identity_conflict');
+                                }
+                            }
+                            $fixture->fill([
+                                'kick_off' => $attributes['kick_off'],
+                                'status_short' => $incomingStatus,
+                                'status_long' => $attributes['status_long'],
+                                'round' => $attributes['round'] ?? $fixture->round,
+                            ])->save();
+
+                            return 'upserted';
                         }
                         $fixture->fill($attributes)->save();
 
@@ -175,7 +204,7 @@ final class FixtureCalendarImporter
         return $result;
     }
 
-    private function persistTeam(int $apiId, array $data): Team
+    private function persistTeam(int $apiId, array $data, bool $preserveExisting): Team
     {
         $team = Team::where('api_team_id', $apiId)->lockForUpdate()->first();
         if (! $team) {
@@ -186,7 +215,9 @@ final class FixtureCalendarImporter
             $team = Team::whereKey($team->getKey())->lockForUpdate()->firstOrFail();
         }
 
-        $team->fill(['name' => $data['name'], 'logo_url' => $data['logo']])->save();
+        if (!$preserveExisting) {
+            $team->fill(['name' => $data['name'], 'logo_url' => $data['logo']])->save();
+        }
 
         return $team;
     }
@@ -322,6 +353,9 @@ final class FixtureCalendarImporter
 
     private function failureReason(Throwable $e): string
     {
+        if ($e instanceof \DomainException && $e->getMessage() === 'calendar_identity_conflict') {
+            return 'calendar_identity_conflict';
+        }
         if ($e instanceof QueryException) {
             $code = (string) $e->getCode();
             $driverCode = (int) ($e->errorInfo[1] ?? 0);

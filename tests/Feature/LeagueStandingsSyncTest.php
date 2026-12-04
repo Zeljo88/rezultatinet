@@ -7,6 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -81,6 +82,87 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
     private function snapshot(): array
     {
         return DB::table('standings')->orderBy('id')->get()->all();
+    }
+
+    public static function newlyValidatedCompetitions(): array
+    {
+        return [
+            [2, 36, false], [3, 36, false], [848, 36, false], [135, 20, false],
+            [211, 16, false], [316, 16, false], [317, 14, true], [946, 16, true],
+            [355, 10, true], [371, 10, true], [664, 10, true],
+        ];
+    }
+
+    #[DataProvider('newlyValidatedCompetitions')]
+    public function test_scheduled_refresh_uses_one_verified_season_and_preserves_the_archive(int $league, int $count, bool $optIn): void
+    {
+        DB::table('leagues')->where('id', 6)->update(['api_league_id' => $league]);
+        DB::table('fixtures')->where('season', 2026)->delete();
+        $uefa = in_array($league, [2, 3, 848], true);
+        foreach (range(11, $count + 1) as $id) {
+            DB::table('teams')->insert(['id' => $id, 'api_team_id' => 200 + $id, 'name' => "Klub {$id}"]);
+        }
+        foreach (range(1, intdiv($count, 2)) as $home) {
+            DB::table('fixtures')->insert([
+                'league_id' => 6, 'season' => 2026, 'kick_off' => '2026-12-12',
+                'home_team_id' => $home, 'away_team_id' => $home + intdiv($count, 2),
+                'round' => $uefa ? 'League Stage - 1' : 'Regular Season - 1',
+                'status_short' => in_array($league, [316, 317], true) ? 'NS' : 'FT',
+            ]);
+        }
+        if ($uefa) {
+            foreach (['Qualification - 1', 'Knockout Round Play-offs', 'League Stage - 9'] as $round) {
+                DB::table('fixtures')->insert([
+                    'league_id' => 6, 'season' => 2026, 'kick_off' => '2026-12-13',
+                    'home_team_id' => 1, 'away_team_id' => $count + 1, 'round' => $round, 'status_short' => 'FT',
+                ]);
+            }
+        }
+        $before = $this->snapshot();
+        $valid = $this->response($league, $count);
+        $bad = $valid;
+        if ($uefa) {
+            $bad['response'][0]['league']['standings'][] = [];
+        } elseif (in_array($league, [316, 317], true)) {
+            foreach ($bad['response'][0]['league']['standings'][0] as &$entry) {
+                $entry['all'] = $entry['home'] = $entry['away'] = $valid['response'][0]['league']['standings'][0][0]['away'];
+                $entry['goalsDiff'] = $entry['points'] = 0;
+            }
+            unset($entry);
+        } else {
+            array_pop($bad['response'][0]['league']['standings'][0]);
+        }
+        Http::fakeSequence()->push($bad)->push($valid)->push($valid);
+        config(['api_football.expanded_standings' => false]);
+        if ($optIn) {
+            $this->artisan('sync:standings')->assertSuccessful();
+            Http::assertNothingSent();
+            config(['api_football.expanded_standings' => true]);
+        }
+        Cache::put('standings:league-page:v2:6', ['old']);
+        $this->artisan('sync:standings')->assertFailed();
+        $this->assertEquals($before, $this->snapshot());
+        $this->assertSame(['old'], Cache::get('standings:league-page:v2:6'));
+        $this->artisan('sync:standings')->assertSuccessful();
+        $this->assertNull(Cache::get('standings:league-page:v2:6'));
+        $after = $this->snapshot();
+        $this->assertCount(count($before) + $count, $after);
+        $this->assertEquals($before, array_slice($after, 0, count($before)));
+        $this->travel(1)->hour();
+        $this->artisan("sync:standings --league={$league}")->assertSuccessful();
+        $this->assertEquals($after, $this->snapshot());
+        Http::assertSentCount(3);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertSame([$league, 2026], [(int) $request['league'], (int) $request['season']]);
+        }
+    }
+
+    public function test_uefa_qualifiers_alone_do_not_trigger_a_request(): void
+    {
+        DB::table('leagues')->where('id', 6)->update(['api_league_id' => 2]);
+        DB::table('fixtures')->update(['round' => 'Qualification - 1']);
+        $this->artisan('sync:standings --league=2')->assertFailed();
+        Http::assertNothingSent();
     }
 
     public static function leaguesWithPlayoffs(): array

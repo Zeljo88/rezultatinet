@@ -106,6 +106,22 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_empty_schedule_keeps_a_short_sample_and_links_to_all_results_until_games_resume(): void
+    {
+        foreach (range(1, 8) as $day) {
+            $this->fixture(1, 2026, now()->subDays($day)->toDateTimeString(), 'FT');
+        }
+        $path = '/liga/premier-league/raspored';
+        $sample = $this->get($path)->assertOk()->assertSee('Svi dostupni rezultati')
+            ->assertSee('href="'.$path.'?prikaz=rezultati"', false);
+        $this->assertSame(5, substr_count($sample->getContent(), 'class="league-match"'));
+        $full = $this->get($path.'?prikaz=rezultati')->assertOk()->assertDontSee('Svi dostupni rezultati');
+        $this->assertSame(8, substr_count($full->getContent(), 'class="league-match"'));
+        $this->fixture(1, 2026, now()->addDay()->toDateTimeString(), 'NS');
+        $active = $this->get($path)->assertOk()->assertDontSee('Svi dostupni rezultati');
+        $this->assertSame(9, substr_count($active->getContent(), 'class="league-match"'));
+    }
+
     private function fixture(int $leagueId, int $season, string $kickoff, string $status): int
     {
         return DB::table('fixtures')->insertGetId([

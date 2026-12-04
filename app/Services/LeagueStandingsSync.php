@@ -14,7 +14,13 @@ use UnexpectedValueException;
 
 final class LeagueStandingsSync
 {
-    public const CLUB_COUNTS = [315 => 10, 373 => 10, 286 => 14, 287 => 16, 78 => 18, 61 => 18, 140 => 20, 39 => 20];
+    public const CLUB_COUNTS = [
+        315 => 10, 373 => 10, 286 => 14, 287 => 16, 78 => 18, 61 => 18, 140 => 20, 39 => 20,
+        135 => 20, 2 => 36, 3 => 36, 848 => 36, 211 => 16, 946 => 16, 316 => 16, 317 => 14,
+        355 => 10, 371 => 10, 664 => 10,
+    ];
+
+    private const LEAGUE_PHASE_GAMES = [2 => 8, 3 => 8, 848 => 6];
 
     public function __construct(private readonly ApiFootballService $api) {}
 
@@ -40,6 +46,13 @@ final class LeagueStandingsSync
             if (in_array($providerLeague, [78, 61], true)) {
                 $fixtures->where('round', 'like', 'Regular Season - %');
             }
+            // Qualifying and knockout games do not belong to the UEFA league table.
+            if (isset(self::LEAGUE_PHASE_GAMES[$providerLeague])) {
+                $fixtures->whereIn('round', array_map(
+                    fn (int $round) => 'League Stage - '.$round,
+                    range(1, self::LEAGUE_PHASE_GAMES[$providerLeague])
+                ));
+            }
             $now = now('UTC');
             $season = (clone $fixtures)->whereBetween('kick_off', [$now->copy()->subDays(45), $now])
                 ->whereBetween('season', [$now->year - 1, $now->year])->max('season');
@@ -47,6 +60,9 @@ final class LeagueStandingsSync
                 throw new UnexpectedValueException('No recent fixtures identify the season.');
             }
             $season = (int) $season;
+            if (Standing::where('league_id', $league->id)->where('season', '>', $season)->exists()) {
+                throw new UnexpectedValueException('Refusing to refresh an older standings archive.');
+            }
             $fixtures->where('season', $season);
             $participants = (clone $fixtures)->select('home_team_id')
                 ->union((clone $fixtures)->select('away_team_id'));
@@ -119,7 +135,7 @@ final class LeagueStandingsSync
                 || ! is_int($rank) || $rank < 1 || $rank > self::CLUB_COUNTS[$providerLeague] || isset($ranks[$rank])) {
                 throw new UnexpectedValueException('standings contain an unexpected team or rank.');
             }
-            $ranks[$rank] = true;
+            $ranks[$rank] = $row['points'] ?? null;
             $values = ['rank' => $row['rank'], 'points' => $row['points'] ?? null, 'goal_diff' => $row['goalsDiff'] ?? null];
             foreach (['all' => '', 'home' => 'home_', 'away' => 'away_'] as $scope => $prefix) {
                 $stats = $row[$scope] ?? [];
@@ -141,6 +157,15 @@ final class LeagueStandingsSync
             if (! is_int($values['points']) || $values['goal_diff'] !== $values['goals_for'] - $values['goals_against']) {
                 throw new UnexpectedValueException('points or goal difference is invalid.');
             }
+            if (isset(self::LEAGUE_PHASE_GAMES[$providerLeague])
+                && $values['played'] > self::LEAGUE_PHASE_GAMES[$providerLeague]) {
+                throw new UnexpectedValueException('UEFA table includes games beyond the league phase.');
+            }
+            // These competitions may only have overdue fixtures locally. Require
+            // a played table before treating the provider as independent evidence.
+            if (in_array($providerLeague, [316, 317], true) && $values['played'] === 0) {
+                throw new UnexpectedValueException('No played standings for a league participant.');
+            }
             foreach (['form' => 10, 'description' => 255] as $field => $limit) {
                 $text = $row[$field] ?? null;
                 if ($text !== null && (! is_string($text) || mb_strlen($text) > $limit)) {
@@ -149,6 +174,13 @@ final class LeagueStandingsSync
                 $values[$field] = $text;
             }
             $mapped[$teams[$apiId]] = $values;
+        }
+
+        ksort($ranks);
+        foreach ($ranks as $rank => $points) {
+            if ($rank > 1 && $points > $ranks[$rank - 1]) {
+                throw new UnexpectedValueException('Points disagree with the order of the standings.');
+            }
         }
 
         foreach (['played' => 'played', 'win' => 'lose', 'lose' => 'win', 'draw' => 'draw',
