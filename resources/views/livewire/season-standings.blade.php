@@ -64,7 +64,7 @@
                 </tbody>
             </table>
         </div>
-        <p class="border-t border-[#2a2a2a] px-4 py-2 text-xs text-gray-400">
+        <p data-sitemap-ignore class="border-t border-[#2a2a2a] px-4 py-2 text-xs text-gray-400">
             @if($changes->isNotEmpty())
                 @php
                     $firstDate = \App\Support\MatchTime::local($changes->first())->format('d.m.Y.');

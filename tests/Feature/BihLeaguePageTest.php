@@ -169,6 +169,40 @@ class BihLeaguePageTest extends IsolatedSchemaTestCase
         $this->assertSame(2, substr_count($view(), 'Još nema potvrđenih utakmica'));
     }
 
+    public function test_summary_uses_current_complete_table_and_confirmed_games_even_inside_round_panel(): void
+    {
+        foreach (range(1, 10) as $id) {
+            if ($id > 2) {
+                DB::table('teams')->insert(['id' => $id, 'name' => 'Klub '.$id, 'slug' => 'klub-'.$id]);
+            }
+            $this->standing(2026, $id, $id, 21 - $id, null);
+        }
+        DB::table('standings')->where('team_id', 2)->update(['played' => 4]);
+        $this->standing(2025, 2, 1, 99, null);
+        $id = $this->fixture(12, '2026-11-26 17:00:00', 2, 1, 'FT');
+        DB::table('fixture_scores')->insert(['fixture_id' => $id, 'home_fulltime' => 0, 'away_fulltime' => 2]);
+        $this->fixture(13, '2026-11-27 10:00:00', 2, 1);
+        $this->fixture(13, '2026-11-28 11:00:00', 2, 1, 'TBD');
+        $next = $this->fixture(13, '2026-11-29 14:00:00', 1, 2);
+        $summary = function (string $suffix = '') {
+            Livewire::flushState();
+            $x = $this->xpath($this->get(self::HUB.$suffix)->assertOk()->getContent());
+            return $x->evaluate("string(//section[@aria-label='Pregled lige'])");
+        };
+        $text = $summary();
+        foreach (['Prvi klub', 'jedan bod', 'Drugi klub ima utakmicu manje', '0–2', '13. kolo', '29.11. 15:00', 'Sarajevo'] as $part) {
+            $this->assertStringContainsString($part, $text);
+        }
+        $this->assertSame('', $summary('?sezona=2025'));
+        DB::table('standings')->where('team_id', 2)->where('season', 2026)->update(['points' => 20]);
+        DB::table('fixtures')->where('id', $next)->update(['status_short' => 'PST']);
+        DB::table('fixture_scores')->delete();
+        $text = $summary();
+        $this->assertStringContainsString('bodovno izjednačeni', $text);
+        $this->assertStringContainsString('nema potvrđenog termina', $text);
+        $this->assertStringNotContainsString('Posljednji rezultat', $text);
+    }
+
     private function fixture(int $round, string $kickoff, int $home, int $away, string $status = 'NS', int $season = 2026): int
     {
         return DB::table('fixtures')->insertGetId(['league_id' => 1, 'season' => $season, 'round' => 'Regular Season - '.$round,

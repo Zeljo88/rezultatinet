@@ -3,6 +3,7 @@ use Illuminate\Support\Facades\Route;
 use App\Support\FootballFixtureStatus;
 use App\Support\MatchRoute;
 use App\Support\SitemapLeaguePolicy;
+use App\Support\SitemapDates;
 use App\Support\LeagueScorerData;
 use App\Support\ScorerBoards;
 use App\Livewire\MatchDetail;
@@ -95,9 +96,13 @@ Route::get('/sitemap.xml', function () {
 
     $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     $xml .= '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+    $dates = SitemapDates::read();
     foreach ($sitemaps as $sm) {
         $xml .= "  <sitemap>\n";
         $xml .= "    <loc>{$sm['loc']}</loc>\n";
+        if ($date = SitemapDates::date($dates, $sm['loc'])) {
+            $xml .= "    <lastmod>{$date}</lastmod>\n";
+        }
         $xml .= "  </sitemap>\n";
     }
     $xml .= '</sitemapindex>';
@@ -151,7 +156,9 @@ Route::get('/sitemap-leagues.xml', function () {
     $urls = $urls->toArray();
     $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+    $dates = SitemapDates::read();
     foreach ($urls as $url) {
+        $url['lastmod'] = SitemapDates::date($dates, $url['loc']);
         $xml .= "  <url>\n";
         $xml .= "    <loc>" . htmlspecialchars($url['loc']) . "</loc>\n";
         if (!empty($url['lastmod'])) $xml .= "    <lastmod>{$url['lastmod']}</lastmod>\n";
