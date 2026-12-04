@@ -94,7 +94,7 @@ final class LeagueRound
         ];
     }
 
-    private static function number(Fixture $fixture): int
+    public static function number(Fixture $fixture): int
     {
         return preg_match('/\ARegular Season - ([1-9]\d*)\z/', $fixture->round ?? '', $match) ? (int) $match[1] : 0;
     }

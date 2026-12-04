@@ -5,6 +5,10 @@ use App\Jobs\FinalizeFinishedFixtures;
 use App\Jobs\FixZombieFixtures;
 use Illuminate\Support\Facades\Schedule;
 
+// Compare published pages outside visitor requests. No football provider calls.
+Schedule::command('sitemap:observe')->cron('12 */4 * * *')->timezone('UTC')
+    ->environments('production')->withoutOverlapping(90)->runInBackground();
+
 // Calendar recurrence requires the provider gate AND an explicit window flag.
 // All window flags default off. All windows and dates are UTC.
 if (config('api_football.calendar.enabled', false)) {

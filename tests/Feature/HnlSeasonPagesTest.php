@@ -306,6 +306,13 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
             Livewire::flushState();
             $html = $this->get('/liga/hnl'.$query)->assertOk()->getContent();
             $x = $this->xpath($html);
+            $summary = "//section[@aria-label='Pregled lige']";
+            $this->assertSame($query === '' ? 1 : 0, $x->query($summary)->length);
+            if ($query === '') {
+                $this->assertStringContainsString('0–1', $x->evaluate("string($summary)"));
+                $this->assertStringContainsString('03.12. 18:00', $x->evaluate("string($summary)"));
+                $this->assertStringNotContainsString('vodi na tablici', $x->evaluate("string($summary)"));
+            }
             $row = "(//section[@id='tablica-$section']//tbody/tr)[1]";
             $this->assertSame($first, trim($x->evaluate("string($row/th)")));
             $this->assertSame($played, trim($x->evaluate("string($row/td[2])")));

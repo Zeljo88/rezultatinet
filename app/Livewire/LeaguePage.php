@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use App\Support\CompetitionNames;
 use App\Support\LeagueRound;
+use App\Support\LeagueSummary;
 use App\Support\HnlStandingsSplits;
 use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
@@ -791,7 +792,13 @@ class LeaguePage extends Component
         }
         $ogImage = $this->league->logo_url ?: null;
 
+        $summarySeason = match (true) {
+            $this->isHnl() && !$this->hnlArchive && $this->hnlVenue === 'overall' => $this->hnlSeason(),
+            $this->slug === 'premijer-liga-bih' && !$this->bihArchive => $this->fixtureSeasonStart(),
+            default => null,
+        };
         $data = [
+            'summary'          => $summarySeason ? LeagueSummary::forPage($this->league, $summarySeason, $rows) : null,
             'tableDisplay'     => $tableDisplay,
             'regionalLeague'   => $regional,
             'seasonStandings'  => $seasonStandings,

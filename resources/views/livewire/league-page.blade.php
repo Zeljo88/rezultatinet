@@ -50,6 +50,7 @@
             $currentLabel = $knownSeason ? $seasonLabel : 'Aktualna sezona';
         @endphp
         @include('livewire.partials.league-header', ['pageName' => 'Tablica', 'heading' => 'SuperSport HNL', 'displaySeason' => $tableSeason, 'inArchive' => $archive])
+        @include('livewire.partials.league-summary')
         <section id="{{ $tableAnchor }}" tabindex="-1" class="league-standing league-hnl bg-[#111] border border-[#2a2a2a] rounded-xl p-4">
             <h2 class="text-lg font-bold text-white mb-3">{{ $archive ? 'Konačna tablica HNL' : 'Tablica HNL' }} — {{ $tableSeason }}</h2>
             @if($hnlTable && !$archive && $knownSeason && !empty($standings))
@@ -69,8 +70,10 @@
                 @if($showFreshness)
                 <p class="text-gray-400 text-xs mb-3">
                     @if($hnlFreshness['validatedAt'] ?? null)
+                        <span data-sitemap-ignore>
                         Zadnja provjera podataka <time datetime="{{ $hnlFreshness['validatedAt']->toIso8601String() }}">{{ \App\Support\MatchTime::local($hnlFreshness['validatedAt'])->format('d.m.Y. H:i T') }}</time>.
                         Najstarija izvorna izmjena među klubovima {{ \App\Support\MatchTime::local($hnlFreshness['sourceAt'])->format('d.m.Y. H:i T') }}.
+                        </span>
                     @endif
                     <a href="https://hnl.hr/supersport-hnl/ljestvica/" class="text-[#CCFF00] hover:underline">Službena ljestvica SuperSport HNL-a</a>
                 </p>
@@ -91,7 +94,7 @@
                     </table>
                 </div>
                 @if($showFreshness)
-                <p class="text-gray-400 text-xs mt-3">
+                <p data-sitemap-ignore class="text-gray-400 text-xs mt-3">
                     @if($hnlFreshness['oldest'])
                         Zadnja zabilježena izmjena: {{ \App\Support\MatchTime::local($hnlFreshness['oldest'])->format('d.m.Y H:i T') }}@if($hnlFreshness['oldest']->ne($hnlFreshness['newest'])) – {{ \App\Support\MatchTime::local($hnlFreshness['newest'])->format('d.m.Y H:i T') }}@endif.
                     @endif
@@ -102,7 +105,7 @@
             @endif
         </section>
         <h2 id="utakmice" class="league-games-title">Utakmice · {{ $seasonLabel }}</h2>
-        <p class="text-gray-400 text-sm mb-3">{{ $knownSeason ? 'Sezona prema evidentiranim utakmicama: '.$seasonLabel.'. Odabir prema terminima u posljednjih 45 dana, ne potvrda službene aktuelne sezone. Druge sezone nisu uključene.' : 'Aktuelna sezona nije potvrđena: nema evidentiranih termina u posljednjih 45 dana do sada. Samo budući ili stariji zapisi nisu potvrda aktuelne sezone; arhivske tablice nisu prikazane kao aktuelne.' }}</p>
+        <p class="text-gray-400 text-sm mb-3">{{ $knownSeason ? 'Prikazane su evidentirane utakmice sezone '.$seasonLabel.'.' : 'Aktuelna sezona nije potvrđena: nema evidentiranih termina u posljednjih 45 dana do sada. Samo budući ili stariji zapisi nisu potvrda aktuelne sezone; arhivske tablice nisu prikazane kao aktuelne.' }}</p>
         <div class="flex flex-wrap gap-2 mb-4" aria-label="Period utakmica">
             @foreach(['yesterday' => 'Jučer', 'today' => 'Danas', 'tomorrow' => 'Sutra', 'recent' => 'Zadnjih 7 dana'] as $key => $label)
                 <button wire:click="setTab('{{ $key }}')" aria-pressed="{{ $tab === $key ? 'true' : 'false' }}" class="px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer {{ $tab === $key ? 'bg-[#CCFF00] text-black' : 'bg-[#1a1a1a] text-gray-400 border border-[#2a2a2a]' }}">{{ $label }}</button>
@@ -151,7 +154,7 @@
                             @php
                                 $scoreTimes = collect($seoRecent)->pluck('score_updated_at')->filter()->sort()->values();
                             @endphp
-                            <p class="px-4 pb-3 text-gray-400 text-xs">
+                            <p data-sitemap-ignore class="px-4 pb-3 text-gray-400 text-xs">
                                 @if($scoreTimes->isNotEmpty())
                                     Zadnja zabilježena izmjena rezultata: {{ \App\Support\MatchTime::local($scoreTimes->first())->format('d.m.Y H:i T') }}@if($scoreTimes->first() !== $scoreTimes->last()) – {{ \App\Support\MatchTime::local($scoreTimes->last())->format('d.m.Y H:i T') }}@endif.
                                 @endif
@@ -170,6 +173,7 @@
         </div>
     @else
     @include('livewire.partials.league-header', ['pageName' => 'Tablica', 'heading' => $tableDisplay['title'] ?? \App\Support\LeagueRoute::title($slug, $league->name)])
+    @include('livewire.partials.league-summary')
     @if(isset($seasonStandings))
         @include('livewire.season-standings')
     @else
