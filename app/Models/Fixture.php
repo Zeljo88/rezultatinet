@@ -20,6 +20,8 @@ class Fixture extends Model
     private const KICKOFF_CORRECTIONS = [
         // NZS, Aluminij–Mura on 4 December 2026 at 15:00 in Ljubljana.
         1558054 => ['2026-12-04 16:30:00', '2026-12-04 14:00:00'],
+        // UEFA moved Celje–Olympiacos to 18:45 CET on 10 December 2026.
+        1636240 => ['2026-12-10 20:00:00', '2026-12-10 17:45:00'],
     ];
 
     protected static function booted(): void

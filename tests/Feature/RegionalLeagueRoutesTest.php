@@ -110,6 +110,22 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
         }
     }
 
+    public function test_uefa_celje_correction_is_specific_and_allows_a_new_kickoff(): void
+    {
+        foreach ([40 => 1636240, 41 => 1636241] as $id => $providerId) {
+            $this->fixture($id, 1, 2026, '2026-12-10 17:45:00', 'NS', 1, 2);
+            DB::table('fixtures')->where('id', $id)->update(['api_fixture_id' => $providerId]);
+            $fixture = \App\Models\Fixture::findOrFail($id);
+            $fixture->timestamps = false;
+            $fixture->kick_off = '2026-12-10 20:00:00';
+            $fixture->save();
+            $this->assertSame($id === 40 ? '17:45' : '20:00', $fixture->refresh()->kick_off->format('H:i'));
+            $fixture->kick_off = '2026-12-11 16:00:00';
+            $fixture->save();
+            $this->assertSame('2026-12-11 16:00', $fixture->refresh()->kick_off->format('Y-m-d H:i'));
+        }
+    }
+
     private function fixture(int $id, int $league, int $season, string $kickoff, string $status, int $home, int $away): void
     {
         DB::table('fixtures')->insert(['id' => $id, 'api_fixture_id' => 300 + $id, 'league_id' => $league, 'season' => $season,
