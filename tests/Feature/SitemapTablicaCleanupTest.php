@@ -134,6 +134,19 @@ class SitemapTablicaCleanupTest extends TestCase
             'europa-league' => '/liga/europa-liga',
             'champions-league' => '/liga/champions-liga',
             'england/premier-league' => '/liga/premier-league',
+            'germany/bundesliga' => '/liga/bundesliga',
+            'spain/laliga-santander' => '/liga/la-liga',
+            'italy/serie-a' => '/liga/serie-a',
+            'serbia/prva-liga' => '/liga/prva-liga-srbija',
+            'slovenia/prva-liga' => '/liga/snl',
+            'macedonia/first-league' => '/liga/prva-liga-makedonije',
+            'bosnia/1st-league-fbih' => '/liga/prva-liga-fbih',
+            'bosnia/1st-league-rs' => '/liga/prva-liga-rs',
+            'bosnia/premijer-liga' => '/liga/premijer-liga-bih',
+            'bosnia/premier-league' => '/liga/premijer-liga-bih',
+            'montenegro/1-cfl' => '/liga/prva-liga-crne-gore',
+            'montenegro/1-cfl/results' => '/liga/prva-liga-crne-gore/raspored?prikaz=rezultati',
+            'croatia/1st-league' => '/liga/hnl',
             'serbia/super-liga' => '/liga/superliga-srbija',
             'france/ligue-1' => '/liga/ligue-1',
             'kosovo/superliga' => '/liga/superliga-kosova',
@@ -141,7 +154,7 @@ class SitemapTablicaCleanupTest extends TestCase
         ];
         foreach (['https://rezultati.net', 'https://www.rezultati.net'] as $root) {
             foreach ($destinations as $path => $target) {
-                foreach (['', '/?load-scores&tz='] as $suffix) {
+                foreach (['', '/', '/?load-scores&tz='] as $suffix) {
                     $this->get("$root/soccer/$path$suffix")->assertStatus(301)
                         ->assertHeader('Location', 'https://rezultati.net'.$target);
                 }
@@ -152,6 +165,7 @@ class SitemapTablicaCleanupTest extends TestCase
                     ->assertSee('Ova nogometna stranica trajno je uklonjena.')->assertSee('noindex, follow');
             }
             foreach (['africa-cup-of-nations-u17', 'germany', 'austria/bundesliga',
+                'germany/bundesliga/results', 'spain/laliga-santander-2019-2020', 'croatia/2nd-league',
                 'europa-league/group-j', 'england/premier-league-2020-2021'] as $path) {
                 $this->get("$root/soccer/$path/")->assertNotFound()->assertHeaderMissing('Location');
             }
