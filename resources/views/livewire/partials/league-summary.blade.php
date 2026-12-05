@@ -26,7 +26,9 @@
                 </p>
             @endif
         @endforeach
-        @if(!$summary['next'] && !$summary['historical'])
+        @if($summary['next'] && in_array($slug, ['prva-liga-fbih', 'prva-liga-rs'], true))
+            <p class="text-xs text-gray-400">Termini budućih utakmica mogu se promijeniti.</p>
+        @elseif(!$summary['next'] && !$summary['historical'])
             <p>U našem rasporedu još nema potvrđenog termina sljedeće utakmice.</p>
         @endif
     </section>

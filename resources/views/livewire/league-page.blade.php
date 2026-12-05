@@ -136,7 +136,7 @@
                                         @if($f['result']) {{ $f['result'][0] }}–{{ $f['result'][1] }} @else — @endif
                                         {{ $f['away_team_name'] }}
                                     @if($f['match_url'])</a>@else</span>@endif
-                                    @if(in_array($f['status_short'], ['FT', 'AET', 'PEN']) && !$f['result'])
+                                    @if(in_array($f['status_short'], \App\Support\LeagueSeason::RESULTS, true) && !$f['result'])
                                         <span class="block text-gray-400 text-xs mt-1">{{ $f['result_message'] }}</span>
                                     @endif
                                     @if($f['penalties'])
@@ -213,7 +213,7 @@
                         @elseif(($fixture['status_short'] ?? '') === 'HT')
                             <span class="text-yellow-400 text-xs font-bold">HT</span>
                         @elseif($isFT)
-                            <span class="text-gray-500 text-xs font-medium">FT</span>
+                            <span class="text-gray-500 text-xs font-medium">{{ $fixture['status_short'] === 'AWD' ? 'Službeno' : 'FT' }}</span>
                         @else
                             <span class="text-gray-500 text-xs">{{ isset($fixture['kick_off']) ? \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i') : '--:--' }}</span>
                         @endif
@@ -276,6 +276,7 @@
                     <span class="text-gray-500 text-xs mr-3">{{ \App\Support\MatchTime::local($f['kick_off'])->format('d.m.Y') }}</span>
                     @if($f['match_url'])<a href="{{ $f['match_url'] }}" class="text-white font-semibold hover:text-[#CCFF00]">@endif
                     {{ $f['home_team_name'] }} {{ $f['score_home'] ?? '–' }}–{{ $f['score_away'] ?? '–' }} {{ $f['away_team_name'] }}
+                    @if(($f['status_short'] ?? '') === 'AWD') (službeni rezultat) @endif
                     @if($f['match_url'])</a>@endif
                     <span class="block mt-1 ml-0 md:ml-24 text-xs text-[#CCFF00]">
                         @if($f['home_team_slug'])<a href="/tim/{{ $f['home_team_slug'] }}" class="hover:underline mr-3">{{ $f['home_team_name'] }}</a>@endif
@@ -314,7 +315,8 @@
                 @foreach($seoUpcoming as $i => $f)
                 <li class="flex items-center gap-4 px-4 py-3 {{ $i % 2 === 0 ? 'bg-[#0f0f0f]' : 'bg-[#161616]' }}">
                     <span class="text-gray-500 text-xs w-24 flex-shrink-0">
-                        {{ \App\Support\MatchTime::local($f['kick_off'])->format('d.m.Y H:i') }}
+                        {{ \App\Support\MatchTime::local($f['kick_off'])->format(($f['status_short'] ?? '') === 'TBD' ? 'd.m.Y' : 'd.m.Y H:i') }}
+                        @if(($f['status_short'] ?? '') === 'TBD') · Nepotvrđeno @endif
                     </span>
                     <span class="text-sm text-white font-semibold">
                         @if(!empty($f['match_url']))

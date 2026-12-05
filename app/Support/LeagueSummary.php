@@ -91,7 +91,7 @@ final class LeagueSummary
                 'url' => $paths[$game->id],
                 'season' => LeagueSeason::format((int) $game->season),
                 'time' => $game->kick_off->copy()->setTimezone($zone),
-                'round' => preg_match('/^League Stage - ([1-9]\d*)$/D', $game->round ?? '', $round)
+                'round' => preg_match('/^(?:League Stage|FBiH|RS) - ([1-9]\d*)$/D', $game->round ?? '', $round)
                     ? (int) $round[1] : LeagueRound::number($game),
                 'home' => $home,
                 'away' => $away,
@@ -99,6 +99,7 @@ final class LeagueSummary
                 'decider' => match ($game->status_short) {
                     'AET' => 'nakon produžetaka',
                     'PEN' => 'rezultat raspucavanja',
+                    'AWD' => 'službeni rezultat',
                     default => null,
                 },
             ];
@@ -133,7 +134,7 @@ final class LeagueSummary
         if ($home === null || $away === null || $home < 0 || $away < 0) {
             return null;
         }
-        if ($game->status_short === 'FT') {
+        if (in_array($game->status_short, ['FT', 'AWD'], true)) {
             if (($s->home_fulltime ?? $home) !== $home || ($s->away_fulltime ?? $away) !== $away
                 || ($s->goals_home ?? $home) !== $home || ($s->goals_away ?? $away) !== $away) {
                 return null;

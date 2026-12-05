@@ -87,7 +87,7 @@ class LeagueSchedule extends Component
             ->whereIn('status_short', $confirmedOnly ? ['NS'] : ['NS', 'TBD'])
             ->where('kick_off', '>=', $now)
             ->orderBy('kick_off')->orderBy('id')
-            ->take(20)
+            ->when(!in_array($this->slug, ['prva-liga-fbih', 'prva-liga-rs'], true), fn ($query) => $query->limit(20))
             ->get();
 
         $finished = $fixtures
@@ -155,7 +155,8 @@ class LeagueSchedule extends Component
             default => $latestResult?->season,
         };
         $fixtureSeason = $fixtureSeason === null ? null : (int) $fixtureSeason;
-        $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS));
+        $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS))
+            && !LeagueSeason::hasReturnFixture($this->league, $fixtureSeason, $now);
         $leagueRound = $this->resultsOnly ? null : LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
         $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, $leagueRound['ids'] ?? []);
 

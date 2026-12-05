@@ -224,7 +224,7 @@ class LeaguePage extends Component
         } elseif ($this->tab === 'tomorrow') {
             $query->where(fn ($q) => \App\Support\MatchTime::onDay($q, 'kick_off', \App\Support\MatchTime::today()->addDay()->toDateString()));
         } else {
-            $query->whereBetween("kick_off", [now()->subDays(7), now()])->whereIn("status_short", ["FT","AET","PEN","PST","CANC"]);
+            $query->whereBetween("kick_off", [now()->subDays(7), now()])->whereIn("status_short", [...LeagueSeason::RESULTS, 'PST', 'CANC']);
         }
 
         if ($this->isHnl()) {
@@ -235,7 +235,7 @@ class LeaguePage extends Component
             return;
         }
 
-        $ftStatuses   = ['FT','AET','PEN'];
+        $ftStatuses   = LeagueSeason::RESULTS;
         $liveStatuses = ['1H','2H','HT','ET','BT','P','LIVE'];
 
         $fixtures = $query->get();
@@ -463,17 +463,18 @@ class LeaguePage extends Component
 
         $fixtures = Fixture::with(['homeTeam', 'awayTeam'])
             ->where('league_id', $this->league->id)
-            ->when($this->usesFixtureSeason(), fn ($query) => $query->where('season', $this->fixtureSeasonStart() ?? -1))
+            ->when(in_array($this->slug, SitemapLeaguePolicy::SLUGS, true), fn ($query) => $query->where('season', $this->fixtureSeasonStart() ?? -1))
             ->whereIn('status_short', $this->usesFixtureSeason() ? ['NS'] : ['NS', 'TBD'])
             ->whereNotIn('id', $excluded)
             ->where('kick_off', '>=', now())
             ->orderBy('kick_off')
             ->take(5)
             ->get();
-        $paths = in_array($this->slug, ['superliga-srbija', 'prva-liga-srbija'], true) || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
+        $paths = MatchRoute::pathsFor($fixtures);
 
         return $fixtures->map(fn($f) => [
                 'kick_off'       => $f->kick_off,
+                'status_short'   => $f->status_short,
                 'match_url'      => $paths->get($f->id),
                 'home_team_name' => CompetitionNames::side($f, 'home', $this->league) ?? 'N/A',
                 'away_team_name' => CompetitionNames::side($f, 'away', $this->league) ?? 'N/A',
@@ -488,7 +489,7 @@ class LeaguePage extends Component
     {
         if ($this->isHnl()) {
             return Fixture::with(['homeTeam', 'awayTeam', 'score'])->where('league_id', 835)
-                ->where('season', $this->hnlSeason() ?? -1)->whereIn('status_short', ['FT', 'AET', 'PEN'])
+                ->where('season', $this->hnlSeason() ?? -1)->whereIn('status_short', LeagueSeason::RESULTS)
                 ->where('kick_off', '<=', now())->orderByDesc('kick_off')->orderByDesc('id')->limit(5)
                 ->get()->map(fn ($f) => $this->hnlFixture($f))->all();
         }
@@ -497,25 +498,24 @@ class LeaguePage extends Component
             ->where('league_id', $this->league->id)
             ->when($this->usesFixtureSeason(), fn ($query) => $query->where('season', $this->fixtureSeasonStart() ?? -1))
             ->whereNotIn('id', $excluded)
-            ->whereIn('status_short', ['FT', 'AET', 'PEN'])
+            ->whereIn('status_short', LeagueSeason::RESULTS)
             ->where('kick_off', '<=', now())
             ->orderByDesc('kick_off')
             ->take(5)
             ->get();
-        $paths = in_array($this->slug, ['superliga-srbija', 'prva-liga-srbija'], true) || LeagueRoute::regional($this->slug) ? MatchRoute::pathsFor($fixtures) : collect();
+        $paths = MatchRoute::pathsFor($fixtures);
 
         return $fixtures->map(function ($fixture) use ($paths) {
-                $slug = MatchRoute::slugFor($fixture);
-
                 return [
                     'kick_off' => $fixture->kick_off,
+                    'status_short' => $fixture->status_short,
                     'home_team_name' => CompetitionNames::side($fixture, 'home', $this->league) ?? 'N/A',
                     'away_team_name' => CompetitionNames::side($fixture, 'away', $this->league) ?? 'N/A',
                     'home_team_slug' => $fixture->homeTeam?->slug,
                     'away_team_slug' => $fixture->awayTeam?->slug,
                     'score_home' => $fixture->score?->home_fulltime ?? $fixture->score?->goals_home,
                     'score_away' => $fixture->score?->away_fulltime ?? $fixture->score?->goals_away,
-                    'match_url' => $paths->get($fixture->id) ?? ($slug ? url('/utakmica/' . $slug) : null),
+                    'match_url' => $paths->get($fixture->id),
                 ];
             })->toArray();
     }
@@ -550,7 +550,7 @@ class LeaguePage extends Component
         $winner = null;
         $message = 'Rezultat nije dostupan';
 
-        if ($status === 'FT') {
+        if (in_array($status, ['FT', 'AWD'], true)) {
             $result = $ft ?? $goals;
             // Do not combine partial pairs or silently choose between conflicting fields.
             foreach ([[$score?->home_fulltime, $score?->away_fulltime], [$score?->goals_home, $score?->goals_away]] as $stored) {
@@ -598,16 +598,17 @@ class LeaguePage extends Component
             'away_team_id' => $fixture->away_team_id,
             'home_team_logo' => $fixture->homeTeam?->logo_url,
             'away_team_logo' => $fixture->awayTeam?->logo_url,
-            'is_ft' => in_array($status, ['FT', 'AET', 'PEN']),
+            'is_ft' => in_array($status, LeagueSeason::RESULTS, true),
             'is_live' => in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']),
-            'score_home' => in_array($status, ['FT', 'AET', 'PEN'])
+            'score_home' => in_array($status, LeagueSeason::RESULTS, true)
                 ? ($score?->home_fulltime ?? $score?->goals_home)
                 : (in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']) ? ($score?->goals_home ?? $score?->home_fulltime) : null),
-            'score_away' => in_array($status, ['FT', 'AET', 'PEN'])
+            'score_away' => in_array($status, LeagueSeason::RESULTS, true)
                 ? ($score?->away_fulltime ?? $score?->goals_away)
                 : (in_array($status, ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE']) ? ($score?->goals_away ?? $score?->away_fulltime) : null),
             'status_label' => match ($status) {
                 'FT' => 'FT — završeno',
+                'AWD' => 'Službeni rezultat',
                 'AET' => 'AET — nakon produžetaka',
                 'PEN' => 'PEN — nakon jedanaesteraca',
                 'NS' => 'NS — zakazano',

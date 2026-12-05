@@ -10,7 +10,10 @@
         @elseif($archive)
             Arhiva · Posljednji dostupni rezultati za sezonu {{ $season }}.
         @elseif(!$resultsOnly)
-            Lokalno vrijeme u {{ match ($slug) { 'premijer-liga-bih' => 'Sarajevu', 'prva-liga-srbija', 'superliga-srbija' => 'Beogradu', 'snl' => 'Ljubljani', default => 'Zagrebu' } }}.
+            Lokalno vrijeme u {{ match ($slug) { 'premijer-liga-bih', 'prva-liga-fbih', 'prva-liga-rs' => 'Sarajevu', 'prva-liga-srbija', 'superliga-srbija' => 'Beogradu', 'snl' => 'Ljubljani', default => 'Zagrebu' } }}.
+            @if($upcomingFixtures && in_array($slug, ['prva-liga-fbih', 'prva-liga-rs'], true))
+                Termini budućih utakmica mogu se promijeniti.
+            @endif
         @endif
     </p>
 
@@ -26,6 +29,22 @@
         </h2>
         @if(empty($upcomingFixtures))
             <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema zakazanih utakmica.' : 'Trenutačno nemamo potvrđene termine sljedećih utakmica.' }}</p>
+        @elseif(in_array($slug, ['prva-liga-fbih', 'prva-liga-rs'], true))
+            @foreach(collect($upcomingFixtures)->groupBy('round') as $round => $matches)
+                @php
+                    $firstDate = \App\Support\MatchTime::local($matches->first()['kick_off'])->format('d.m.Y.');
+                    $lastDate = \App\Support\MatchTime::local($matches->last()['kick_off'])->format('d.m.Y.');
+                @endphp
+                <details data-schedule-round="{{ $round }}" class="border-b border-[#2a2a2a]" @if($loop->first) open @endif>
+                    <summary class="cursor-pointer px-4 py-3 font-semibold">
+                        {{ preg_replace('/^(?:Regular Season|FBiH|RS) - (\d+)$/', '$1. kolo', $round ?: 'Ostale utakmice') }}
+                        · {{ $firstDate === $lastDate ? $firstDate : $firstDate.' – '.$lastDate }}
+                    </summary>
+                    <div class="divide-y divide-[#2a2a2a]">
+                        @include('livewire.partials.league-matches', ['matches' => $matches, 'hideRound' => true])
+                    </div>
+                </details>
+            @endforeach
         @else
             <div class="divide-y divide-[#2a2a2a]">
                 @include('livewire.partials.league-matches', ['matches' => $upcomingFixtures])

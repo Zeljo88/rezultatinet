@@ -12,6 +12,35 @@ final class MatchRoute
 {
     private const LEGACY_TEAM_LOOKUP_SQL = "LOWER(REPLACE(REPLACE(name, ' ', '-'), '.', ''))";
 
+    /** Previously published dates, keyed to provider competition, season and fixture. */
+    private const RESCHEDULED = [
+        'borac-cacak-vs-dubocica-29-11-2026' => [287, 2026, 1554232],
+        'graficar-vs-naftagas-28-11-2026' => [287, 2026, 1554233],
+        'leotar-vs-omarska-21-11-2026' => [317, 2026, 1609968],
+    ];
+
+    private static function aliasQuery(string $slug): \Illuminate\Database\Eloquent\Builder
+    {
+        [$league, $season, $fixture] = self::RESCHEDULED[$slug];
+
+        return Fixture::where('api_fixture_id', $fixture)->where('season', $season)
+            ->whereHas('league', fn ($query) => $query->where('api_league_id', $league));
+    }
+
+    public static function isRescheduledSlug(string $slug): bool
+    {
+        return isset(self::RESCHEDULED[$slug]);
+    }
+
+    /** Check the original published identity before permitting a date-changing repair. */
+    public static function hasRescheduleAlias(Fixture $fixture): bool
+    {
+        $fixture->loadMissing(['homeTeam', 'awayTeam']);
+        $slug = self::slugFor($fixture);
+
+        return isset(self::RESCHEDULED[$slug]) && self::aliasQuery($slug)->whereKey($fixture->id)->exists();
+    }
+
     public static function slugFor(Fixture $fixture): ?string
     {
         $homeSlug = self::teamSlug($fixture->homeTeam);
@@ -27,16 +56,8 @@ final class MatchRoute
 
     public static function resolve(string $slug): ?Fixture
     {
-        // Published before FSS moved these matches. Resolve by identity even if the date changes again.
-        $rescheduled = [
-            'borac-cacak-vs-dubocica-29-11-2026' => 1554232,
-            'graficar-vs-naftagas-28-11-2026' => 1554233,
-        ];
-        if (isset($rescheduled[$slug])) {
-            return Fixture::with(['homeTeam', 'awayTeam', 'score', 'league', 'events'])
-                ->where('api_fixture_id', $rescheduled[$slug])->where('season', 2026)
-                ->whereHas('league', fn ($query) => $query->where('api_league_id', 287))
-                ->first();
+        if (isset(self::RESCHEDULED[$slug])) {
+            return self::aliasQuery($slug)->with(['homeTeam', 'awayTeam', 'score', 'league', 'events'])->first();
         }
 
         $parts = self::parse($slug);
@@ -100,6 +121,11 @@ final class MatchRoute
 
         foreach ($fixtures as $fixture) {
             $pair = $parts[$fixture->id] ?? null;
+            // A later fixture cannot claim an older match's reserved address.
+            $slug = $slugs->get($fixture->id);
+            if (isset(self::RESCHEDULED[$slug]) && !self::aliasQuery($slug)->whereKey($fixture->id)->exists()) {
+                $slugs->forget($fixture->id);
+            }
             if ($pair && (($teams[$pair['home']] ?? null) !== (int) $fixture->home_team_id
                 || ($teams[$pair['away']] ?? null) !== (int) $fixture->away_team_id
                 || $duplicates->has($fixture->id))) {

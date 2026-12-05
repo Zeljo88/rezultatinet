@@ -3,15 +3,15 @@
     $liveStatuses = ['1H','2H','ET','BT','P','LIVE'];
     $isLive = in_array($fixture->status_short, $liveStatuses);
     $isHT   = $fixture->status_short === 'HT';
-    $isFT   = in_array($fixture->status_short, ['FT','AET','PEN']);
+    $isFT   = in_array($fixture->status_short, \App\Support\LeagueSeason::RESULTS, true);
     $hasScore = $isLive || $isHT || $isFT;
     $score = $fixture->score;
     if ($isLive || $isHT) {
         $scoreHome = $score ? ($score->goals_home !== null ? $score->goals_home : ($score->home_fulltime !== null ? $score->home_fulltime : 0)) : 0;
         $scoreAway = $score ? ($score->goals_away !== null ? $score->goals_away : ($score->away_fulltime !== null ? $score->away_fulltime : 0)) : 0;
     } elseif ($isFT) {
-        $scoreHome = $score ? ($score->home_fulltime !== null ? $score->home_fulltime : ($score->goals_home !== null ? $score->goals_home : 0)) : 0;
-        $scoreAway = $score ? ($score->away_fulltime !== null ? $score->away_fulltime : ($score->goals_away !== null ? $score->goals_away : 0)) : 0;
+        $scoreHome = $score?->home_fulltime ?? $score?->goals_home ?? '–';
+        $scoreAway = $score?->away_fulltime ?? $score?->goals_away ?? '–';
     } else {
         $scoreHome = 0;
         $scoreAway = 0;
