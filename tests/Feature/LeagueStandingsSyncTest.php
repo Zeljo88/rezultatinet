@@ -120,6 +120,16 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         }
         $before = $this->snapshot();
         $valid = $this->response($league, $count);
+        $season = 2026;
+        if (in_array($league, [316, 317], true)) {
+            // Exercise provider rollover beyond the federation-reviewed 2026/27 season.
+            $season = 2027;
+            $this->travelTo(Carbon::parse('2028-01-07 12:00 UTC'));
+            DB::table('fixtures')->where('season', 2027)->update(['season' => 2028, 'kick_off' => '2028-08-20']);
+            DB::table('fixtures')->where('season', 2026)->update(['season' => $season, 'kick_off' => '2027-12-12']);
+            $valid['parameters']['season'] = (string) $season;
+            $valid['response'][0]['league']['season'] = $season;
+        }
         $bad = $valid;
         if ($uefa) {
             $bad['response'][0]['league']['standings'][] = [];
@@ -153,7 +163,7 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $this->assertEquals($after, $this->snapshot());
         Http::assertSentCount(3);
         foreach (Http::recorded() as [$request]) {
-            $this->assertSame([$league, 2026], [(int) $request['league'], (int) $request['season']]);
+            $this->assertSame([$league, $season], [(int) $request['league'], (int) $request['season']]);
         }
     }
 

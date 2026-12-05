@@ -5,6 +5,7 @@ use App\Models\Fixture;
 use App\Models\League;
 use App\Models\PlayerStat;
 use App\Models\Standing;
+use App\Services\BosniaStandingsCalculator;
 use App\Services\LeagueStandingsSync;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -280,6 +281,25 @@ class LeaguePage extends Component
 
         return (clone $tables)->where('season', self::TABLE_ARCHIVE_SEASON)->exists()
             && $tables->whereBetween('season', [self::TABLE_ARCHIVE_SEASON + 1, now()->year])->exists();
+    }
+
+    private function resultsAheadOfTable(): bool
+    {
+        $played = array_column($this->standings, 'played', 'team_id');
+        $games = Fixture::query()->where('league_id', $this->league->id)
+            ->where('season', $this->standings[0]['season'])
+            ->whereIn('status_short', LeagueSeason::RESULTS)->where('kick_off', '<=', now());
+        foreach (['home_team_id', 'away_team_id'] as $side) {
+            $counts = (clone $games)->selectRaw("$side, count(*) as games")->groupBy($side)->pluck('games', $side);
+            foreach ($counts as $team => $count) {
+                $played[$team] = ($played[$team] ?? 0) - $count;
+                if ($played[$team] < 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public function loadStandings(): void
@@ -804,6 +824,7 @@ class LeaguePage extends Component
                 'prva-liga-srbija' => "{$subject} — dostupni arhivski poredak deset klubova i rezultati.",
                 'superliga-srbija' => "{$subject} — konačni poredak osam klubova u skupini za prvaka.",
                 'snl' => "{$subject} — arhiva odigranih utakmica i rezultata.",
+                'prva-liga-fbih', 'prva-liga-rs' => "{$subject} — arhivska tablica, odigrane utakmice i bodovi klubova.",
                 default => "{$subject} — konačna tablica, poredak klubova i bodovi na kraju sezone.",
             };
         } elseif (!$hasRows) {
@@ -828,8 +849,20 @@ class LeaguePage extends Component
 
         $showSummary = !$showTableArchive && !$this->hnlArchive && $this->hnlVenue === 'overall'
             && in_array($this->slug, SitemapLeaguePolicy::SLUGS, true);
+        $bosniaTable = !$showTableArchive && in_array($this->slug, ['prva-liga-fbih', 'prva-liga-rs'], true)
+            && $hasRows && $standingsLabel === $season;
+        $provisional = $bosniaTable && in_array(BosniaStandingsCalculator::PROVISIONAL, array_column($this->standings, 'description'), true);
+        $behind = $bosniaTable && $this->resultsAheadOfTable();
+        if ($behind || $provisional) {
+            $metaDescription = $behind
+                ? "{$subject} — posljednja dostupna tablica još ne uključuje sve rezultate. Pogledajte najnovije rezultate i službeni poredak."
+                : "{$subject} — privremeni poredak prema dostupnim rezultatima. Provjerite službenu tablicu saveza.";
+        }
         $data = [
-            'summary'          => $showSummary ? LeagueSummary::forPage($this->league, $this->fixtureSeasonStart(), $rows) : null,
+            'summary'          => $showSummary ? LeagueSummary::forPage($this->league, $this->fixtureSeasonStart(), $behind || $provisional ? [] : $rows) : null,
+            'bosniaTable'      => $bosniaTable,
+            'tableBehind'      => $behind,
+            'tableProvisional' => $provisional,
             'tableDisplay'     => $tableDisplay,
             'regionalLeague'   => $regional,
             'seasonStandings'  => $seasonStandings,

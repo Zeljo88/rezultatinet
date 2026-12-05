@@ -8,6 +8,7 @@ use App\Models\Standing;
 use App\Models\Team;
 use App\Support\FootballFixtureStatus;
 use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use UnexpectedValueException;
@@ -35,11 +36,26 @@ final class LeagueStandingsSync
         }
     }
 
-    public function sync(int $providerLeague): int
+    // Both 2026/27 tables were checked against the federations on 5 December.
+    // The provider omits RS and trails the FBiH results and disciplinary decisions.
+    private const LOCAL_SEASON = [316 => 2026, 317 => 2026];
+
+    public function refreshAfterRecovery(int $providerLeague, int $season): void
+    {
+        if ((self::LOCAL_SEASON[$providerLeague] ?? null) !== $season) {
+            return;
+        }
+        $id = League::where('api_league_id', $providerLeague)->value('id');
+        if (Standing::where('league_id', $id)->where('season', $season)->exists()) {
+            $this->sync($providerLeague, localOnly: true);
+        }
+    }
+
+    public function sync(int $providerLeague, bool $localOnly = false): int
     {
         // Lock before fetching so overlapping runs cannot publish in reverse order.
         // A database retry would make another provider request.
-        return DB::transaction(function () use ($providerLeague): int {
+        return DB::transaction(function () use ($providerLeague, $localOnly): int {
             $league = League::where('api_league_id', $providerLeague)->lockForUpdate()->firstOrFail();
             $fixtures = Fixture::where('league_id', $league->id);
             // The German and French relegation play-offs include a second-tier club.
@@ -56,6 +72,14 @@ final class LeagueStandingsSync
             $now = now('UTC');
             $season = (clone $fixtures)->whereBetween('kick_off', [$now->copy()->subDays(45), $now])
                 ->whereBetween('season', [$now->year - 1, $now->year])->max('season');
+            $reviewed = self::LOCAL_SEASON[$providerLeague] ?? null;
+            if ($reviewed !== null && $season === null) {
+                // A winter break can exceed 45 days. Never select a future-only successor.
+                $started = (clone $fixtures)->where('kick_off', '<=', $now)->max('season');
+                if ((int) $started === $reviewed) {
+                    $season = $reviewed;
+                }
+            }
             if ($season === null) {
                 throw new UnexpectedValueException('No recent fixtures identify the season.');
             }
@@ -79,7 +103,17 @@ final class LeagueStandingsSync
             if ($stored->keys()->diff(array_values($teams))->isNotEmpty()) {
                 throw new UnexpectedValueException('Stored standings contain a club outside the fixture roster.');
             }
-            $rows = $this->fetchTable($providerLeague, $season, $teams);
+            if ($season === $reviewed) {
+                $official = json_decode(file_get_contents(resource_path("data/bosnia-standings-$season.json")), true, flags: JSON_THROW_ON_ERROR);
+                $rows = app(BosniaStandingsCalculator::class)->calculate($league, $season, $official[$providerLeague]);
+                if (count($rows) !== count($teams) || array_diff(array_keys($rows), array_values($teams))) {
+                    throw new UnexpectedValueException('Calculated standings do not match the fixture roster.');
+                }
+            } elseif ($localOnly) {
+                throw new UnexpectedValueException('Recovery cannot request provider standings.');
+            } else {
+                $rows = $this->fetchTable($providerLeague, $season, $teams);
+            }
             foreach ($rows as $teamId => $values) {
                 $row = $stored->get($teamId) ?? new Standing(['league_id' => $league->id, 'season' => $season, 'team_id' => $teamId]);
                 if ($values['played'] < max($row->played ?? 0, $games->get($teamId, 0))) {
@@ -90,6 +124,12 @@ final class LeagueStandingsSync
                     throw new \RuntimeException('standings write was cancelled.');
                 }
             }
+
+            DB::afterCommit(static function () use ($league) {
+                foreach (['league-page:v2', 'league-table', 'table-page'] as $reader) {
+                    Cache::forget("standings:{$reader}:{$league->id}");
+                }
+            });
 
             return $season;
         }, 1);
