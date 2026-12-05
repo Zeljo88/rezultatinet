@@ -167,6 +167,7 @@
                                 $status === 'HT' => 'Pol.',
                                 $live && $type === 'football' && isset($fixture['elapsed_minute']) => $fixture['elapsed_minute']."′",
                                 $live => $type === 'basketball' ? ($fixture['status_label'] ?? 'Uživo') : 'Uživo',
+                                $status === 'AWD' => 'Službeno',
                                 $finished => 'Kraj',
                                 default => $kickoff,
                             };

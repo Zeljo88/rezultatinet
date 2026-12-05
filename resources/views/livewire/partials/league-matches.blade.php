@@ -1,13 +1,13 @@
 @foreach($matches as $match)
     @php
         $kickoff = \App\Support\MatchTime::local($match['kick_off']);
-        $round = preg_replace('/^Regular Season - (\d+)$/', '$1. kolo', $match['round'] ?? '');
+        $round = preg_replace('/^(?:Regular Season|FBiH|RS) - (\d+)$/', '$1. kolo', $match['round'] ?? '');
     @endphp
     <a class="league-match" href="{{ $match['match_url'] }}">
         <div class="league-time">
             <time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y') }}</time>
             @if($match['is_ft'])
-                <span>{{ match ($match['status_short']) { 'AET' => 'Produžeci', 'PEN' => 'Penali', default => 'Kraj' } }}</span>
+                <span>{{ match ($match['status_short']) { 'AET' => 'Produžeci', 'PEN' => 'Penali', 'AWD' => 'Službeno', default => 'Kraj' } }}</span>
             @elseif($match['status_short'] === 'TBD')
                 <span>Nepotvrđeno</span>
             @else
@@ -23,6 +23,6 @@
                 </div>
             @endforeach
         </div>
-        @if($round)<small>{{ $round }}</small>@endif
+        @if($round && empty($hideRound))<small>{{ $round }}</small>@endif
     </a>
 @endforeach

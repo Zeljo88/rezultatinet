@@ -65,8 +65,11 @@ Schedule::command('sync:standings')
     ->name('sync-standings')
     ->withoutOverlapping();
 
-// ✅ ACTIVE — Zombie watcher: re-fetches all fixtures >3h old not in final status
-// Safety net that prevents zombie matches from staying live indefinitely.
+// Batch overdue NS/TBD by featured league and season under the shared repair cap.
+Schedule::command('fixtures:recover-overdue --apply')
+    ->dailyAt('07:15')->timezone('UTC')->environments('production')->withoutOverlapping(60);
+
+// Recover matches that stayed live after kickoff.
 Schedule::job(new FixZombieFixtures)
     ->everyThirtyMinutes()
     ->name('fix-zombie-fixtures')

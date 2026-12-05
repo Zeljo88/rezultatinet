@@ -30,7 +30,7 @@ class TeamPage extends Component
     public function loadFixtures(): void
     {
         $results = $this->teamFixtures()->with(['score', 'league'])
-            ->whereIn('status_short', ['FT','AET','PEN'])
+            ->whereIn('status_short', \App\Support\LeagueSeason::RESULTS)
             ->orderBy('kick_off', 'desc')
             ->take(5)
             ->get();

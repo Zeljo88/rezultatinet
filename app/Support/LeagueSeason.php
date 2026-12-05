@@ -11,7 +11,7 @@ class LeagueSeason
 {
     public const FALLBACK = 'Aktuelna sezona';
     public const RECENT_DAYS = 45;
-    public const RESULTS = ['FT', 'AET', 'PEN'];
+    public const RESULTS = ['FT', 'AET', 'PEN', 'AWD'];
 
     /** Latest season with a completed match, keyed by league. A winter break cannot expire results. */
     public static function completedSeasons(iterable $leagueIds, CarbonInterface $now): Collection
@@ -39,7 +39,21 @@ class LeagueSeason
             ->whereBetween('season', [1000, 9998])
             ->orderByDesc('season')->value('season');
 
-        return $season === null ? null : (int) $season;
+        if ($season !== null) {
+            return (int) $season;
+        }
+
+        // A winter break can exceed the lookback. Keep the latest completed
+        // season only when that same competition and season has a confirmed return.
+        $latest = self::completedSeasons([$league->id], $end)->get($league->id);
+
+        return $latest !== null && self::hasReturnFixture($league, $latest, $end) ? $latest : null;
+    }
+
+    public static function hasReturnFixture(League $league, int $season, CarbonInterface $now): bool
+    {
+        return Fixture::where('league_id', $league->id)->where('season', $season)
+            ->where('status_short', 'NS')->where('kick_off', '>', $now)->exists();
     }
 
     public static function format(?int $start): string

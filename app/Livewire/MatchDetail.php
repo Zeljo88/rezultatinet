@@ -40,6 +40,11 @@ class MatchDetail extends Component
         } elseif ($slug !== null || ($id !== null && !is_numeric($id))) {
             // SEO slug route: /utakmica/dinamo-zagreb-vs-hajduk-split-22-03-2026
             $this->fixture = $this->resolveBySlug($slug ?? $id);
+            if (request()->routeIs('match.show') && MatchRoute::isRescheduledSlug($slug ?? $id)
+                && FootballFixtureStatus::isCompleted($this->fixture->status_short)
+                && $this->getCanonicalUrl() !== route('match.show', $slug ?? $id)) {
+                abort(new RedirectResponse($this->getCanonicalUrl(), 301));
+            }
         } else {
             abort(404);
         }
@@ -125,11 +130,11 @@ class MatchDetail extends Component
     }
 
     /**
-     * Determine if the match is finished (FT, AET, PEN).
+     * Determine if the match has a result, including an awarded score.
      */
     protected function isFinished(): bool
     {
-        return in_array($this->fixture->status_short, ['FT', 'AET', 'PEN']);
+        return in_array($this->fixture->status_short, \App\Support\LeagueSeason::RESULTS, true);
     }
 
     /**
@@ -148,7 +153,8 @@ class MatchDetail extends Component
         if ($this->isFinished()) {
             $golA = $this->fixture->score?->home_fulltime ?? $this->fixture->score?->goals_home ?? '?';
             $golB = $this->fixture->score?->away_fulltime ?? $this->fixture->score?->goals_away ?? '?';
-            return "{$homeTeam} {$golA}–{$golB} {$awayTeam} — Rezultat | rezultati.net";
+            $label = $this->fixture->status_short === 'AWD' ? 'Službeni rezultat' : 'Rezultat';
+            return "{$homeTeam} {$golA}–{$golB} {$awayTeam} — {$label} | rezultati.net";
         }
 
         return "{$homeTeam} vs {$awayTeam} — {$datum} | rezultati.net";
@@ -220,7 +226,8 @@ class MatchDetail extends Component
             $golA = $this->fixture->score?->home_fulltime ?? $this->fixture->score?->goals_home;
             $golB = $this->fixture->score?->away_fulltime ?? $this->fixture->score?->goals_away;
             if ($golA !== null && $golB !== null) {
-                $sportsEvent['description'] = "Konačan rezultat: {$homeTeam} {$golA}:{$golB} {$awayTeam}";
+                $label = $this->fixture->status_short === 'AWD' ? 'Službeni rezultat' : 'Konačan rezultat';
+                $sportsEvent['description'] = "{$label}: {$homeTeam} {$golA}:{$golB} {$awayTeam}";
             }
         }
 
@@ -248,6 +255,7 @@ class MatchDetail extends Component
         $overdue = FootballFixtureStatus::isOverdue($status, $this->fixture->kick_off, now());
         $matchNotice = match (true) {
             $overdue => 'Rezultat utakmice još nije potvrđen.',
+            $status === 'AWD' => 'Utakmica je registrirana službenim rezultatom.',
             $status === 'PST' => 'Utakmica je odgođena.',
             $status === 'TBD' => 'Termin utakmice još nije potvrđen.',
             default => null,

@@ -1,4 +1,9 @@
 <section id="tablica" tabindex="-1" class="league-standing rounded-xl border border-[#2a2a2a] bg-[#111]">
+    @if(empty($storedArchive) && $slug === 'prva-liga-fbih')
+        <p class="px-4 pt-4 text-sm text-gray-300">Za službenu tablicu i odluke o bodovima pogledajte <a class="underline" href="https://www.nsfbih.ba/takmicenja/wwin-prva-liga-fbih">NS FBiH</a>.</p>
+    @elseif(empty($storedArchive) && $slug === 'prva-liga-rs' && (empty($standings) || \App\Support\LeagueSeason::format($standings[0]['season']) !== $seasonLabel))
+        <p class="px-4 pt-4 text-sm text-gray-300">Pogledajte <a class="underline" href="https://fsrs.org/prva-liga?prikaz=tabela">službenu tablicu Prve lige RS</a>.</p>
+    @endif
     @if(empty($standings))
         <p class="p-4 text-sm text-gray-300">
             Tablica trenutačno nije dostupna.

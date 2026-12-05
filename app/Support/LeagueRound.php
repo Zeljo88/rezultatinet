@@ -120,6 +120,7 @@ final class LeagueRound
             'score' => ($finished || $live) && $home !== null && $away !== null ? "{$home}–{$away}" : null,
             'status' => match (true) {
                 $live => 'U tijeku',
+                $status === 'AWD' => 'Službeni rezultat',
                 $finished => 'Završeno',
                 $upcoming => 'Zakazano',
                 $status === 'NS' => 'Rezultat još nije potvrđen',

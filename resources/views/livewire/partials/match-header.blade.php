@@ -35,7 +35,7 @@
                 <span class="block text-5xl font-black {{ $isLive ? 'text-[#CCFF00]' : 'text-white' }}">
                     <span id="score-home">{{ $scoreHome }}</span><span class="text-gray-500 text-3xl mx-1">-</span><span id="score-away">{{ $scoreAway }}</span>
                 </span>
-                @if($score && $score->home_halftime !== null && !in_array($fixture->status_short, ['1H', 'NS']))
+                @if($score && $score->home_halftime !== null && !in_array($fixture->status_short, ['1H', 'NS', 'AWD']))
                     <span class="block text-xs text-gray-500 mt-1">Poluvrijeme: {{ $score->home_halftime }} - {{ $score->away_halftime }}</span>
                 @endif
             @elseif(empty($matchNotice))
@@ -49,7 +49,7 @@
                 @elseif($isHT)
                     <span class="text-yellow-400 text-sm font-bold">Poluvrijeme</span>
                 @elseif($isFT)
-                    <span class="text-gray-400 text-sm">Kraj utakmice</span>
+                    <span class="text-gray-400 text-sm">{{ $fixture->status_short === 'AWD' ? 'Službeni rezultat' : 'Kraj utakmice' }}</span>
                 @elseif(empty($matchNotice))
                     <span class="text-gray-500 text-xs">{{ \App\Support\MatchTime::local($fixture->kick_off)->format('d.m.Y') }}</span>
                 @endif

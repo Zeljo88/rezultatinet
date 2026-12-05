@@ -41,7 +41,8 @@ class ApiFootballGateway
 
         $dailyUtcSlot = now('UTC')->format('Y-m-d');
         $dailyPhysical = 0;
-        $maxAttempts = $hnlDaily ? 1 : min(2, max(1, (int) config('api_football.max_attempts', 2)));
+        $recovery = $caller === 'LeagueFixtureRecovery';
+        $maxAttempts = ($hnlDaily || $recovery) ? 1 : min(2, max(1, (int) config('api_football.max_attempts', 2)));
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             if ($claimAttempt !== null && ! $claimAttempt()) {
                 throw new ApiFootballLocalAttemptLimitReached;
@@ -87,7 +88,7 @@ class ApiFootballGateway
                                 throw new \RuntimeException('hnl_body_bound');
                             }
                         },
-                    ] : ($caller === 'StaleFixtureReconciliation' || $endpointClass === 'scorers' ? ['allow_redirects' => false] : []))
+                    ] : ($recovery || $caller === 'StaleFixtureReconciliation' || $endpointClass === 'scorers' ? ['allow_redirects' => false] : []))
                     ->withRequestMiddleware(function ($request) use ($hnlDaily, $dailyUtcSlot, &$dailyPhysical, $beforePhysical) {
                         if ($hnlDaily) {
                             $beforePhysical();

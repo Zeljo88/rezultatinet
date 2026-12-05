@@ -279,7 +279,7 @@ Route::get('/sitemap-matches.xml', function () {
 
         return [
             'loc'        => url("/utakmica/{$slug}"),
-            'changefreq' => in_array($f->status_short, ['FT','AET','PEN']) ? 'monthly' : 'hourly',
+            'changefreq' => FootballFixtureStatus::isCompleted($f->status_short) ? 'monthly' : 'hourly',
             'priority'   => '0.7',
             'lastmod'    => $f->updated_at?->toAtomString(),
         ];
