@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Support\LeagueRoute;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -24,7 +25,7 @@ class LeagueSummaryTest extends IsolatedSchemaTestCase
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, api_team_id INTEGER, name TEXT, slug TEXT)');
         DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, round TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (fixture_id INTEGER, goals_home INTEGER, goals_away INTEGER, home_fulltime INTEGER, away_fulltime INTEGER, home_penalties INTEGER, away_penalties INTEGER)');
-        DB::statement('CREATE TABLE standings (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, team_id INTEGER, rank INTEGER, points INTEGER, played INTEGER, updated_at TEXT)');
+        DB::statement('CREATE TABLE standings (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, team_id INTEGER, rank INTEGER, points INTEGER, played INTEGER, win INTEGER, draw INTEGER, lose INTEGER, goals_for INTEGER, goals_against INTEGER, goal_diff INTEGER, description TEXT, updated_at TEXT)');
         DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER, assists INTEGER)');
     }
 
@@ -100,6 +101,86 @@ class LeagueSummaryTest extends IsolatedSchemaTestCase
         $summary = $this->summary('champions-liga');
         $this->assertStringNotContainsString('vodi na tablici', $summary);
         $this->assertStringContainsString('4–3 Klub 2 (rezultat raspucavanja)', $summary);
+    }
+
+    private function seedFederationTable(string $slug, array $names): array
+    {
+        $tables = json_decode(file_get_contents(resource_path('data/bosnia-standings-2026.json')), true, flags: JSON_THROW_ON_ERROR);
+        $rows = $tables[LeagueRoute::id($slug)];
+        $this->seedLeague($slug, count($rows));
+        $expected = [];
+        foreach ($rows as $row) {
+            $rank = $row['rank'];
+            // Store the two leaders in reverse order to test the federation tie-break.
+            $team = match ($rank) { 1 => 2, 2 => 1, default => $rank };
+            $name = $names[$rank] ?? 'Klub '.$team;
+            DB::table('teams')->where('id', $team)->update(['name' => $name, 'api_team_id' => $row['api_team_id']]);
+            unset($row['api_team_id']);
+            DB::table('standings')->where('team_id', $team)->update($row);
+            $expected[] = array_map('strval', [$rank, $name, $row['played'], $row['win'], $row['draw'], $row['lose'],
+                $row['goals_for'].':'.$row['goals_against'], ($row['goal_diff'] > 0 ? '+' : '').$row['goal_diff'], $row['points']]);
+        }
+
+        return $expected;
+    }
+
+    private function assertRenderedRows(array $expected, string $html): void
+    {
+        $doc = new \DOMDocument();
+        $doc->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($doc);
+        $actual = [];
+        foreach ($xpath->query('//section[@id="tablica"]//tbody/tr') as $row) {
+            $actual[] = array_map(fn ($cell) => trim($cell->textContent), iterator_to_array($xpath->query('./td | ./th', $row)));
+        }
+        $this->assertSame($expected, $actual);
+    }
+
+    public function test_fbih_uses_stored_adjusted_points_and_keeps_the_archive_separate(): void
+    {
+        $expected = $this->seedFederationTable('prva-liga-fbih', [1 => 'Sloboda', 2 => 'Travnik', 13 => 'Bratstvo Gračanica']);
+        $path = '/liga/prva-liga-fbih';
+        $archive = url($path).'?sezona=2025';
+        DB::table('standings')->insert(['league_id' => 1, 'season' => 2025, 'rank' => 1, 'team_id' => 1, 'played' => 30, 'points' => 71]);
+        $note = 'Bratstvo Gračanica u prikazanoj tablici ima 12 bodova. Samo prema pobjedama i remijima zbroj bi bio 15 bodova.';
+        $response = $this->get($path)->assertOk()->assertSee($note)->assertSee('vodi na tablici')
+            ->assertSee('href="'.$archive.'"', false)->assertSee('https://www.nsfbih.ba/takmicenja/wwin-prva-liga-fbih')
+            ->assertSee('rel="canonical" href="'.url($path).'"', false);
+        $this->assertRenderedRows($expected, $response->getContent());
+        Livewire::flushState();
+        $this->get($archive)->assertOk()->assertSee('Tablica 2025/26')->assertSee('>71</td>', false)
+            ->assertSee('rel="canonical" href="'.$archive.'"', false)
+            ->assertDontSee('Bratstvo Gračanica')->assertDontSee('vodi na tablici');
+        DB::table('standings')->where('rank', 13)->update(['win' => 2, 'lose' => 7]);
+        Cache::forget('standings:league-page:v2:1');
+        Livewire::flushState();
+        $this->get($path)->assertOk()->assertDontSee('Samo prema pobjedama')->assertSee('vodi na tablici');
+    }
+
+    public function test_rs_preserves_tied_order_and_flags_later_results_and_provisional_tables(): void
+    {
+        $expected = $this->seedFederationTable('prva-liga-rs', [1 => 'Laktaši', 2 => 'Leotar']);
+        $path = '/liga/prva-liga-rs';
+        foreach ([$path.'/tablica', '/tablica/prva-liga-rs'] as $legacy) {
+            $this->get($legacy)->assertStatus(301)->assertRedirect($path);
+        }
+        $response = $this->get($path)->assertOk()->assertSeeInOrder(['Laktaši', 'vodi na tablici', '43 boda', 'Leotar', 'bodovno izjednačeni'])
+            ->assertSee('https://fsrs.org/prva-liga?prikaz=tabela')->assertDontSee('?sezona=2025');
+        $this->assertRenderedRows($expected, $response->getContent());
+        // One club passes the stored game count even though the league aggregate stays lower.
+        foreach (range(1, 17) as $i) {
+            DB::table('fixtures')->insert(['league_id' => 1, 'season' => 2026, 'home_team_id' => 3,
+                'away_team_id' => 2, 'status_short' => $i === 17 ? 'AWD' : 'FT', 'kick_off' => '2026-10-01 12:00:00']);
+        }
+        Livewire::flushState();
+        $this->get($path)->assertOk()->assertSee('Tablica još ne uključuje sve zabilježene rezultate.')
+            ->assertDontSee('vodi na tablici')->assertSee('Posljednji rezultat');
+        DB::table('standings')->update(['played' => 18, 'description' => 'Privremeni poredak']);
+        Cache::forget('standings:league-page:v2:1');
+        Livewire::flushState();
+        $this->get($path)->assertOk()->assertDontSee('Tablica još ne uključuje')->assertDontSee('vodi na tablici')
+            ->assertSee('Službeni redoslijed može se razlikovati.')->assertSee('Sljedeća utakmica');
+        Http::assertNothingSent();
     }
 
     public function test_old_results_are_dated_and_a_future_only_season_cannot_supply_the_leaders(): void

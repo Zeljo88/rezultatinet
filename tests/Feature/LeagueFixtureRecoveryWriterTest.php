@@ -59,6 +59,7 @@ class LeagueFixtureRecoveryWriterTest extends IsolatedSchemaTestCase
 
     public function test_daily_command_recovers_the_pending_match_without_bootstrapping_unrelated_games(): void
     {
+        DB::statement('CREATE TABLE standings (league_id INTEGER, season INTEGER)');
         $this->pending();
         $other = $this->row('FT', '2026-11-14 12:00:00');
         $other['fixture']['id'] = 999;

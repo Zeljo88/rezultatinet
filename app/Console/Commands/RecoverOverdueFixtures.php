@@ -6,6 +6,7 @@ use App\Exceptions\ApiFootballBlocked;
 use App\Models\Fixture;
 use App\Services\ApiFootball\ApiFootballGateway;
 use App\Services\LeagueFixtureRecoveryWriter;
+use App\Services\LeagueStandingsSync;
 use App\Support\FootballFixtureStatus;
 use App\Support\LeagueRoute;
 use App\Support\SitemapLeaguePolicy;
@@ -89,6 +90,9 @@ final class RecoverOverdueFixtures extends Command
                 }
                 Log::info('League fixture recovery', compact('league', 'season', 'counts'));
                 $this->line("$league/$season ".json_encode($counts));
+                if (! empty($counts['updated'])) {
+                    app(LeagueStandingsSync::class)->refreshAfterRecovery($league, $season);
+                }
             } catch (ApiFootballBlocked $e) {
                 $this->warn('Recovery deferred by provider quota or circuit guard.');
                 Log::warning('League fixture recovery deferred', compact('league', 'season'));

@@ -8,14 +8,13 @@ use App\Models\Team;
 use App\Services\ApiFootballService;
 use App\Services\LeagueStandingsSync;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class SyncStandings extends Command
 {
     protected $signature = 'sync:standings {--league= : API league ID}';
 
-    protected $description = 'Sync standings for leagues from API-Football';
+    protected $description = 'Refresh standings from the configured source for each league and season';
 
     protected array $leagueIds = [210, 286, 315, 373, 316, 39, 140, 135, 78, 61, 2, 3, 848, 287, 211];
 
@@ -50,9 +49,6 @@ class SyncStandings extends Command
             if (isset(LeagueStandingsSync::CLUB_COUNTS[$apiLeagueId])) {
                 try {
                     $season = $seasonSync->sync($apiLeagueId);
-                    foreach (['league-page:v2', 'league-table', 'table-page'] as $reader) {
-                        Cache::forget("standings:{$reader}:{$league->id}");
-                    }
                     $this->info("{$league->name} standings verified for season {$season}.");
                 } catch (\Throwable $e) {
                     report($e);
