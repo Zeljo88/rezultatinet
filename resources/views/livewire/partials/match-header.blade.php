@@ -72,7 +72,11 @@
             @php
                 $kickoff = \App\Support\MatchTime::local($fixture->kick_off);
             @endphp
-            <p class="mt-1 text-center text-xs text-gray-400">Zabilježeni termin <time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y. H:i') }}</time> po zagrebačkom vremenu</p>
+            @if(\App\Support\ReviewedFixtures::dateOnly($fixture))
+                <p class="mt-1 text-center text-xs text-gray-400">Zabilježeni datum <time datetime="{{ $kickoff->toDateString() }}">{{ $kickoff->format('d.m.Y.') }}</time></p>
+            @else
+                <p class="mt-1 text-center text-xs text-gray-400">Zabilježeni termin <time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y. H:i') }}</time> po zagrebačkom vremenu</p>
+            @endif
         @endif
     @endif
 </div>

@@ -49,6 +49,7 @@ class SyncFixStuck extends Command
             $persisted = DB::transaction(function () use ($fixture, $selectedScore, $data): bool {
                 $locked = Fixture::whereKey($fixture->id)->lockForUpdate()->first();
                 if (! $locked || $locked->getRawOriginal() !== $fixture->getRawOriginal()
+                    || \App\Support\ReviewedFixtures::rejects($locked, $data)
                     || ! FootballFixtureStatus::canPersistLive($locked->status_short, $data['fixture']['status']['short'] ?? null, $locked->elapsed_minute, $data['fixture']['status']['elapsed'] ?? null)) {
                     return false;
                 }

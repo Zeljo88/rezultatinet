@@ -5,11 +5,11 @@
     @endphp
     <a class="league-match" href="{{ $match['match_url'] }}">
         <div class="league-time">
-            <time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y') }}</time>
+            <time datetime="{{ $match['status_short'] === 'TBD' ? $kickoff->toDateString() : $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y') }}</time>
             @if($match['is_ft'])
                 <span>{{ match ($match['status_short']) { 'AET' => 'Produžeci', 'PEN' => 'Penali', 'AWD' => 'Službeno', default => 'Kraj' } }}</span>
             @elseif($match['status_short'] === 'TBD')
-                <span>Nepotvrđeno</span>
+                <span>Satnica nije potvrđena</span>
             @else
                 <strong>{{ $kickoff->format('H:i') }}</strong>
             @endif

@@ -18,7 +18,7 @@
     }
 @endphp
 
-    @if(!\App\Support\FootballFixtureStatus::isTerminal($fixture->status_short) && $fixture->kick_off)
+    @if(!\App\Support\FootballFixtureStatus::isTerminal($fixture->status_short) && $fixture->kick_off && !\App\Support\ReviewedFixtures::dateOnly($fixture))
         <live-score-feed hidden data-channel="fixture.{{ $fixture->id }}" data-action="refresh"
             data-from="{{ $fixture->kick_off->copy()->subMinutes(15)->timestamp }}"
             data-until="{{ ($isLive || $isHT) ? '' : $fixture->kick_off->copy()->addHours(8)->timestamp }}"></live-score-feed>
@@ -32,6 +32,11 @@
     </a>
 
     @include('livewire.partials.match-header', ['fixture' => $fixture])
+    @if((int) $fixture->api_fixture_id === 1570410)
+        <p class="mt-3 text-sm text-gray-300">Utakmica je prekinuta 10. listopada 2026. pri rezultatu 0–0. Zabilježeni događaji uključuju i taj dio utakmice.</p>
+    @elseif((int) $fixture->api_fixture_id === 1595279 && $fixture->status_short === 'AWD')
+        <p class="mt-3 text-sm text-gray-300">Na terenu je bilo 2–1. Prikazani događaji odnose se na odigranu utakmicu, a službeni rezultat je 0–3.</p>
+    @endif
 
 
     {{-- Ads temporarily hidden; remove this false guard to restore the preserved integration. --}}

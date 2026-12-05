@@ -92,6 +92,9 @@ class FetchLiveFixtures implements ShouldBeUnique, ShouldQueue
             $accepted = DB::transaction(function () use ($data, $league, $homeTeam, $awayTeam) {
                 // Capture previous state for push notification diffs
                 $existingFixture = Fixture::where('api_fixture_id', $data['fixture']['id'])->lockForUpdate()->first();
+                if (\App\Support\ReviewedFixtures::rejects($existingFixture, $data)) {
+                    return null;
+                }
                 $oldStatus = $existingFixture?->status_short;
                 $oldScore = $existingFixture ? FixtureScore::where('fixture_id', $existingFixture->id)->lockForUpdate()->first() : null;
 

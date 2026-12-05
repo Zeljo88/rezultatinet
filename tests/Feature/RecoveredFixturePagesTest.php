@@ -22,7 +22,7 @@ class RecoveredFixturePagesTest extends IsolatedSchemaTestCase
         Http::preventStrayRequests();
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, country TEXT, current_season INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, api_team_id INTEGER, name TEXT, slug TEXT)');
-        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER, league_id INTEGER, season INTEGER, kick_off TEXT, round TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER, updated_at TEXT)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER, league_id INTEGER, season INTEGER, kick_off TEXT, round TEXT, status_short TEXT, status_long TEXT, home_team_id INTEGER, away_team_id INTEGER, updated_at TEXT)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, goals_home INTEGER, goals_away INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
         DB::statement('CREATE TABLE fixture_events (id INTEGER PRIMARY KEY, fixture_id INTEGER)');
         DB::statement('CREATE TABLE fixture_lineups (id INTEGER PRIMARY KEY, fixture_id INTEGER, team_side TEXT)');
@@ -45,6 +45,30 @@ class RecoveredFixturePagesTest extends IsolatedSchemaTestCase
             'home_team_id' => $league === 317 ? 1 : 3, 'away_team_id' => $league === 317 ? 2 : 4,
             'updated_at' => now(),
         ]);
+    }
+
+    public function test_date_only_matches_show_the_day_without_a_placeholder_clock_and_keep_old_links(): void
+    {
+        DB::table('leagues')->insert(['id'=>287,'api_league_id'=>287,'name'=>'Prva liga Srbije','current_season'=>2026]);
+        DB::table('teams')->where('id',3)->update(['slug'=>'loznica']);
+        DB::table('teams')->where('id',4)->update(['slug'=>'metalac-gm']);
+        $this->fixture(123,287,'2026-12-02 12:00:00','FT');
+        $id = $this->fixture(1554241,287,'2026-12-14 00:00:00','TBD');
+        DB::table('fixtures')->where('id',$id)->update(['status_long'=>\App\Support\ReviewedFixtures::DATE_ONLY]);
+        $this->fixture(124,287,'2026-12-15 00:00:00','TBD');
+        $old = '/utakmica/loznica-vs-metalac-gm-05-12-2026';
+        $new = '/utakmica/loznica-vs-metalac-gm-14-12-2026';
+        $this->get($old)->assertStatus(302)->assertRedirect($new);
+        $this->get('/utakmica/'.$id)->assertStatus(302)->assertRedirect($new);
+        $this->get($new)->assertOk()->assertSee('14.12.2026. Vrijeme početka još nije potvrđeno.')
+            ->assertSee('"startDate": "2026-12-14"', false)->assertDontSee('01:00');
+        $this->travelTo(Carbon::parse('2026-12-14 15:00 UTC'));
+        $this->assertSame([$id], \App\Support\ReviewedFixtures::upcoming(Fixture::query(), true, now())->pluck('id')->all());
+        $this->get('/liga/prva-liga-srbija/raspored')->assertOk()->assertSee($new,false)
+            ->assertSee('Satnica nije potvrđena')->assertSee('datetime="2026-12-14"', false)
+            ->assertDontSee('2026-12-14T01:00', false)->assertDontSee('>01:00<', false);
+        DB::table('fixtures')->where('id',$id)->update(['status_short'=>'FT']);
+        $this->get($old)->assertStatus(301)->assertRedirect($new);
     }
 
     public function test_both_second_tiers_link_every_future_round_in_initial_html_and_offer_official_tables(): void

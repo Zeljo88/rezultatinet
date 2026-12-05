@@ -83,11 +83,8 @@ class LeagueSchedule extends Component
         $fixtures = Fixture::with(['homeTeam', 'awayTeam', 'score'])
             ->where('league_id', $this->league->id)->where('season', $fixtureSeason)->whereNotIn('id', $excluded);
 
-        $upcoming = $archive || $this->resultsOnly ? collect() : (clone $fixtures)
-            ->whereIn('status_short', $confirmedOnly ? ['NS'] : ['NS', 'TBD'])
-            ->where('kick_off', '>=', $now)
+        $upcoming = $archive || $this->resultsOnly ? collect() : \App\Support\ReviewedFixtures::upcoming(clone $fixtures, $confirmedOnly, $now)
             ->orderBy('kick_off')->orderBy('id')
-            ->when(!in_array($this->slug, ['prva-liga-fbih', 'prva-liga-rs'], true), fn ($query) => $query->limit(20))
             ->get();
 
         $finished = $fixtures

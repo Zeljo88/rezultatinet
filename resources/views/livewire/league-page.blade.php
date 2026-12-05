@@ -215,7 +215,7 @@
                         @elseif($isFT)
                             <span class="text-gray-500 text-xs font-medium">{{ $fixture['status_short'] === 'AWD' ? 'Službeno' : 'FT' }}</span>
                         @else
-                            <span class="text-gray-500 text-xs">{{ isset($fixture['kick_off']) ? \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i') : '--:--' }}</span>
+                            <span class="text-gray-500 text-xs">{{ ($fixture['status_short'] ?? '') === 'TBD' ? 'Satnica nije potvrđena' : (isset($fixture['kick_off']) ? \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i') : '--:--') }}</span>
                         @endif
                     </div>
                     <div class="flex-1 flex items-center px-2">

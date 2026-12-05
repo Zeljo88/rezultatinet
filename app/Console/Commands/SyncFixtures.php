@@ -43,6 +43,9 @@ class SyncFixtures extends Command
 
             DB::transaction(function () use ($data, $league, $homeTeam, $awayTeam): void {
                 $existingFixture = Fixture::where('api_fixture_id', $data['fixture']['id'])->lockForUpdate()->first();
+                if (\App\Support\ReviewedFixtures::rejects($existingFixture, $data)) {
+                    return;
+                }
                 $incomingStatus = FootballFixtureStatus::normalize($data['fixture']['status']['short'] ?? null);
                 $acceptProviderState = FootballFixtureStatus::canPersistLive(
                     $existingFixture?->status_short,

@@ -92,7 +92,7 @@
                             {{ $fixture['result'] }}
                         </span>
                     @else
-                        <span class="text-gray-500 text-xs">{{ \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i') }}</span>
+                        <span class="text-gray-500 text-xs">{{ ($fixture['status_short'] ?? '') === 'TBD' ? 'Satnica nije potvrđena' : \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i') }}</span>
                     @endif
                 </div>
                 <div class="w-28 flex-shrink-0 px-2">

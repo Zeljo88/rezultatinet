@@ -239,6 +239,43 @@ class FixtureCalendarSyncTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_calendar_comparison_reports_both_missing_directions_and_changed_times_without_fetching(): void
+    {
+        $date = '2026-09-28';
+        $a = $this->payload(8100, 'NS', $date.' 18:00', 2026);
+        $b = $this->payload(8101, 'NS', $date.' 19:00', 2026);
+        (new FixtureCalendarImporter())->import([$a, $b]);
+        $audit = new \App\Services\LeagueFixtureCoverage();
+        $ids = [$a['league']['id']];
+        $this->assertSame([], $audit->calendarDifferences($date, [$a, $b], $ids));
+        $a['fixture']['timestamp'] += 3600;
+        $b['fixture']['id'] = 8102;
+        $this->assertSame([
+            'missing_from_site' => [8102],
+            'missing_from_feed' => [8101],
+            'different_time_or_league' => [8100],
+        ], $audit->calendarDifferences($date, [$a, $b], $ids));
+        $this->assertSame(2, Fixture::count());
+        Http::assertNothingSent();
+    }
+
+    public function test_reviewed_dates_survive_stale_calendar_replays_and_accept_confirmed_times(): void
+    {
+        $importer = new FixtureCalendarImporter;
+        $anchor = $this->payload(1554246, 'TBD', '2027-02-13 00:00', 2026);
+        $anchor['fixture']['status']['long'] = \App\Support\ReviewedFixtures::DATE_ONLY;
+        $old = $this->payload(1554246, 'NS', '2026-12-12 17:00', 2026);
+        $new = $this->payload(1554246, 'NS', '2027-02-13 13:30', 2026);
+        $importer->import([$anchor]);
+        foreach ([true, false] as $publicOnly) {
+            $this->assertSame(1, $importer->import([$old], $publicOnly)['protected']);
+            $this->assertTrue(\App\Support\ReviewedFixtures::dateOnly(Fixture::sole()));
+        }
+        $this->assertSame(1, $importer->import([$new], true)['upserted']);
+        $this->assertFalse(\App\Support\ReviewedFixtures::dateOnly(Fixture::sole()));
+        $this->assertSame('2027-02-13 13:30', Fixture::sole()->kick_off->format('Y-m-d H:i'));
+    }
+
     public function test_public_week_updates_kickoff_without_overwriting_names_scores_or_fixture_identities(): void
     {
         $importer = new FixtureCalendarImporter;

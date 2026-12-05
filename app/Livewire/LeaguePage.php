@@ -484,9 +484,8 @@ class LeaguePage extends Component
         $fixtures = Fixture::with(['homeTeam', 'awayTeam'])
             ->where('league_id', $this->league->id)
             ->when(in_array($this->slug, SitemapLeaguePolicy::SLUGS, true), fn ($query) => $query->where('season', $this->fixtureSeasonStart() ?? -1))
-            ->whereIn('status_short', $this->usesFixtureSeason() ? ['NS'] : ['NS', 'TBD'])
+            ->where(fn ($q) => \App\Support\ReviewedFixtures::upcoming($q, $this->usesFixtureSeason(), now()))
             ->whereNotIn('id', $excluded)
-            ->where('kick_off', '>=', now())
             ->orderBy('kick_off')
             ->take(5)
             ->get();
@@ -748,7 +747,9 @@ class LeaguePage extends Component
                 '@context'    => 'https://schema.org',
                 '@type'       => 'SportsEvent',
                 'name'        => (CompetitionNames::side($fixture, 'home', $this->league) ?? '') . ' vs ' . (CompetitionNames::side($fixture, 'away', $this->league) ?? ''),
-                'startDate'   => $fixture->kick_off ? \Carbon\Carbon::parse($fixture->kick_off)->toIso8601String() : '',
+                'startDate'   => \App\Support\ReviewedFixtures::dateOnly($fixture)
+                    ? \App\Support\MatchTime::local($fixture->kick_off)->toDateString()
+                    : ($fixture->kick_off?->toIso8601String() ?? ''),
                 'homeTeam'    => ['@type' => 'SportsTeam', 'name' => CompetitionNames::side($fixture, 'home', $this->league) ?? ''],
                 'awayTeam'    => ['@type' => 'SportsTeam', 'name' => CompetitionNames::side($fixture, 'away', $this->league) ?? ''],
                 'eventStatus' => 'https://schema.org/EventScheduled',

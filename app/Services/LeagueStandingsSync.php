@@ -7,6 +7,7 @@ use App\Models\League;
 use App\Models\Standing;
 use App\Models\Team;
 use App\Support\FootballFixtureStatus;
+use App\Support\MontenegroStandings;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Context;
@@ -230,7 +231,7 @@ final class LeagueStandingsSync
             }
         }
 
-        return $mapped;
+        return MontenegroStandings::reviewedOrder($providerLeague, $season, $teams, $mapped);
     }
 
     private function count(mixed $value, int $maximum): int

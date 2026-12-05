@@ -19,7 +19,7 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
 
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, current_season INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
-        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, status_long TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
         DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER)');
         DB::table('leagues')->insert([
@@ -78,6 +78,18 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
             ->assertSee('<h1>Prva liga FBiH Raspored 2025/26</h1>', false)
             ->assertSee('/utakmica/domaci-klub-vs-gostujuci-klub-22-05-2026', false)
             ->assertDontSee('21.05.2025')->assertDontSee('01.12.2026')->assertDontSee('Sljedeće utakmice');
+        Http::assertNothingSent();
+    }
+
+    public function test_long_schedule_keeps_every_match_link_in_chronological_month_groups(): void
+    {
+        $this->fixture(1, 2026, '2026-11-28 14:00:00', 'FT');
+        foreach (range(1, 22) as $day) {
+            $this->fixture(1, 2026, now()->addDays($day * 2)->toDateTimeString(), 'NS');
+        }
+        $page = $this->get('/liga/premier-league/raspored')->assertOk()
+            ->assertSeeInOrder(['12.2026.', '01.2027.', '/utakmica/domaci-klub-vs-gostujuci-klub-13-01-2027'], false);
+        $this->assertSame(23, substr_count($page->getContent(), 'class="league-match"'));
         Http::assertNothingSent();
     }
 

@@ -279,6 +279,7 @@ class SitemapTablicaCleanupTest extends TestCase
                 $table->dateTime('kick_off')->nullable();
                 $table->string('round')->nullable();
                 $table->string('status_short')->nullable();
+                $table->string('status_long')->nullable();
             });
             $this->createdTables[] = 'fixtures';
         }
