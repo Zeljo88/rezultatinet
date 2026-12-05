@@ -230,6 +230,7 @@ class LiveScores extends Component
                     default => 'ostalo',
                 },
                 'status_short'   => $fixture->status_short,
+                'date_only'      => \App\Support\ReviewedFixtures::dateOnly($fixture),
                 'elapsed_minute' => $fixture->elapsed_minute,
                 'kick_off'       => $fixture->kick_off,
                 'home_team_name' => $fixture->homeTeam?->name ?? 'N/A',

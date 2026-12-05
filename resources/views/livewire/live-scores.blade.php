@@ -162,7 +162,7 @@
                             $category = $fixture['filter_key'] ?? 'zakazano';
                             $live = $category === 'uzivo';
                             $finished = $category === 'zavrseno';
-                            $kickoff = \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i');
+                            $kickoff = !empty($fixture['date_only']) ? '–' : \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i');
                             $clock = match (true) {
                                 $status === 'HT' => 'Pol.',
                                 $live && $type === 'football' && isset($fixture['elapsed_minute']) => $fixture['elapsed_minute']."′",

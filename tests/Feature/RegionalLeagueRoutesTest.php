@@ -21,7 +21,7 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
 
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, country TEXT, current_season INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
-        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER, league_id INTEGER, season INTEGER, kick_off TEXT, round TEXT, status_short TEXT, home_team_id INTEGER, away_team_id INTEGER)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER, league_id INTEGER, season INTEGER, kick_off TEXT, round TEXT, status_short TEXT, status_long TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, goals_home INTEGER, goals_away INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
         DB::statement('CREATE TABLE fixture_events (id INTEGER PRIMARY KEY, fixture_id INTEGER)');
         DB::statement('CREATE TABLE fixture_lineups (id INTEGER PRIMARY KEY, fixture_id INTEGER, team_side TEXT)');
@@ -107,6 +107,21 @@ class RegionalLeagueRoutesTest extends IsolatedSchemaTestCase
             $fixture->kick_off = '2026-12-04 '.$incoming.':00';
             $fixture->save();
             $this->assertSame($expected, $fixture->refresh()->kick_off->format('H:i'));
+        }
+    }
+
+    public function test_spanish_placeholder_cannot_undo_a_subsequent_kickoff_change(): void
+    {
+        $this->fixture(40, 1, 2026, '2026-12-11 20:00:00', 'NS', 1, 2);
+        DB::table('fixtures')->where('id', 40)->update(['api_fixture_id' => 1570486]);
+        $fixture = \App\Models\Fixture::findOrFail(40);
+        $fixture->timestamps = false;
+        $placeholder = '2026-12-13 16:00:00';
+        $moved = '2026-12-12 19:30:00';
+        foreach ([[$placeholder, '2026-12-11 20:00:00'], [$moved, $moved], [$placeholder, $moved]] as [$incoming, $expected]) {
+            $fixture->kick_off = $incoming;
+            $fixture->save();
+            $this->assertSame($expected, $fixture->refresh()->kick_off->toDateTimeString());
         }
     }
 

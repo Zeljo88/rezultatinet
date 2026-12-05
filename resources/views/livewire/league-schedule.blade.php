@@ -11,7 +11,7 @@
             Arhiva · Posljednji dostupni rezultati za sezonu {{ $season }}.
         @elseif(!$resultsOnly)
             Lokalno vrijeme u {{ match ($slug) { 'premijer-liga-bih', 'prva-liga-fbih', 'prva-liga-rs' => 'Sarajevu', 'prva-liga-srbija', 'superliga-srbija' => 'Beogradu', 'snl' => 'Ljubljani', default => 'Zagrebu' } }}.
-            @if($upcomingFixtures && in_array($slug, ['prva-liga-fbih', 'prva-liga-rs'], true))
+            @if($upcomingFixtures)
                 Termini budućih utakmica mogu se promijeniti.
             @endif
         @endif
@@ -42,6 +42,15 @@
                     </summary>
                     <div class="divide-y divide-[#2a2a2a]">
                         @include('livewire.partials.league-matches', ['matches' => $matches, 'hideRound' => true])
+                    </div>
+                </details>
+            @endforeach
+        @elseif(count($upcomingFixtures) > 20)
+            @foreach(collect($upcomingFixtures)->groupBy(fn ($match) => \App\Support\MatchTime::local($match['kick_off'])->format('m.Y.')) as $month => $matches)
+                <details class="border-b border-[#2a2a2a]" @if($loop->first) open @endif>
+                    <summary class="cursor-pointer px-4 py-3 font-semibold">{{ $month }} ({{ $matches->count() }})</summary>
+                    <div class="divide-y divide-[#2a2a2a]">
+                        @include('livewire.partials.league-matches', ['matches' => $matches])
                     </div>
                 </details>
             @endforeach

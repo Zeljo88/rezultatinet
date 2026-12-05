@@ -41,9 +41,9 @@ class MatchDetail extends Component
             // SEO slug route: /utakmica/dinamo-zagreb-vs-hajduk-split-22-03-2026
             $this->fixture = $this->resolveBySlug($slug ?? $id);
             if (request()->routeIs('match.show') && MatchRoute::isRescheduledSlug($slug ?? $id)
-                && FootballFixtureStatus::isCompleted($this->fixture->status_short)
                 && $this->getCanonicalUrl() !== route('match.show', $slug ?? $id)) {
-                abort(new RedirectResponse($this->getCanonicalUrl(), 301));
+                $final = FootballFixtureStatus::isCompleted($this->fixture->status_short);
+                abort(new RedirectResponse($this->getCanonicalUrl(), $final ? 301 : 302));
             }
         } else {
             abort(404);
@@ -184,7 +184,9 @@ class MatchDetail extends Component
         $liga     = $this->fixture->league?->name ?? '';
         $stadion  = $this->fixture->venue_name ?? $liga;
         $startDate = $this->fixture->kick_off
-            ? \Carbon\Carbon::parse($this->fixture->kick_off)->toIso8601String()
+            ? (\App\Support\ReviewedFixtures::dateOnly($this->fixture)
+                ? \App\Support\MatchTime::local($this->fixture->kick_off)->toDateString()
+                : $this->fixture->kick_off->toIso8601String())
             : '';
 
         $eventStatus = SportsEventStatus::fromFixture(
@@ -255,6 +257,7 @@ class MatchDetail extends Component
         $overdue = FootballFixtureStatus::isOverdue($status, $this->fixture->kick_off, now());
         $matchNotice = match (true) {
             $overdue => 'Rezultat utakmice još nije potvrđen.',
+            \App\Support\ReviewedFixtures::dateOnly($this->fixture) => \App\Support\MatchTime::local($this->fixture->kick_off)->format('d.m.Y.').' Vrijeme početka još nije potvrđeno.',
             $status === 'AWD' => 'Utakmica je registrirana službenim rezultatom.',
             $status === 'PST' => 'Utakmica je odgođena.',
             $status === 'TBD' => 'Termin utakmice još nije potvrđen.',

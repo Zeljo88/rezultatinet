@@ -52,8 +52,9 @@ class LeagueSeason
 
     public static function hasReturnFixture(League $league, int $season, CarbonInterface $now): bool
     {
-        return Fixture::where('league_id', $league->id)->where('season', $season)
-            ->where('status_short', 'NS')->where('kick_off', '>', $now)->exists();
+        return ReviewedFixtures::upcoming(
+            Fixture::where('league_id', $league->id)->where('season', $season), true, $now
+        )->exists();
     }
 
     public static function format(?int $start): string

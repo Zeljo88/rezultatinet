@@ -8,6 +8,7 @@ use App\Models\League;
 use App\Models\Team;
 use App\Support\FootballFixtureStatus;
 use App\Support\MatchRoute;
+use App\Support\ReviewedFixtures;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -18,11 +19,34 @@ use UnexpectedValueException;
 
 final class LeagueFixtureRecoveryWriter
 {
+    public const REVISIT = ['PST', '1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT', 'SUSP'];
+
     /** @param array<int, array{0:int,1:int}> $verifiedAwards Reviewed provider fixture IDs and official awarded scores. */
     public function __construct(private readonly array $verifiedAwards = []) {}
 
     /** A dry run returns the projected outcome without changing rows, sequences or caches. */
     public function write(array $row, bool $allowInsert, bool $apply): string
+    {
+        return $this->persist($row, $allowInsert, $apply, 'reviewed');
+    }
+
+    public function recover(array $row, bool $apply = true): string
+    {
+        return $this->persist($row, false, $apply, 'recover');
+    }
+
+    public function fillRound(array $row, bool $apply): string
+    {
+        return $this->persist($row, false, $apply, 'round');
+    }
+
+    /** Called only in the transaction that verifies the resulting table against every club. */
+    public function insertFinal(array $row): string
+    {
+        return $this->persist($row, true, true, 'insert');
+    }
+
+    private function persist(array $row, bool $allowInsert, bool $apply, string $mode): string
     {
         $identity = [
             'api_fixture_id' => data_get($row, 'fixture.id'),
@@ -32,34 +56,45 @@ final class LeagueFixtureRecoveryWriter
             'away_api_id' => data_get($row, 'teams.away.id'),
         ];
         foreach ($identity as $id) {
-            if (!is_int($id) || $id < 1 || $id > 4294967295) {
+            if (! is_int($id) || $id < 1 || $id > 4294967295) {
                 return 'conflict';
             }
         }
         $round = data_get($row, 'league.round');
         if ($identity['home_api_id'] === $identity['away_api_id']
             || $identity['season'] < 2000 || $identity['season'] > 2100
-            || ($round !== null && (!is_string($round) || mb_strlen($round) > 50))) {
+            || ($round !== null && (! is_string($round) || mb_strlen($round) > 50))) {
             return 'conflict';
         }
 
         $award = $this->verifiedAwards[$identity['api_fixture_id']] ?? null;
         $status = data_get($row, 'fixture.status.short');
-        if (!in_array($status, ['FT', 'NS', 'PST'], true) && !($award && $status === 'AWD')) {
+        if ($mode !== 'reviewed' && ReviewedFixtures::protects($identity['api_fixture_id'])
+            && ($mode !== 'recover' || $status !== 'FT')) {
+            return 'skipped';
+        }
+        if (in_array($mode, ['round', 'insert'], true) && ($status !== 'FT' || ! filled($round))) {
+            return 'skipped';
+        }
+        if (in_array($mode, ['round', 'insert'], true)
+            && ! LeagueFixtureCoverage::tableRound($identity['api_league_id'], $round)) {
+            return 'conflict';
+        }
+        if (! in_array($status, ['FT', 'NS', 'PST'], true) && ! ($award && $status === 'AWD')) {
             // These require separate adjudication or extra-time/penalty rendering.
             return in_array($status, ['AWD', 'WO', 'AET', 'PEN'], true) ? 'conflict' : 'skipped';
         }
         try {
             $facts = (new StaleFixturePolicy)->response([$row], $identity);
-        } catch (UnexpectedValueException|InvalidFormatException) {
+        } catch (UnexpectedValueException|InvalidFormatException|\TypeError) {
             return 'conflict';
         }
         $fields = $facts['fixture'];
         $scores = $facts['score'];
         if ($award !== null) {
-            if (!$allowInsert || !in_array($status, ['FT', 'AWD'], true)
+            if (! $allowInsert || ! in_array($status, ['FT', 'AWD'], true)
                 || [$scores['goals_home'], $scores['goals_away']] !== $award
-                || !is_int($award[0]) || !is_int($award[1])) {
+                || ! is_int($award[0]) || ! is_int($award[1])) {
                 return 'conflict';
             }
             $fields['status_short'] = 'AWD';
@@ -74,27 +109,30 @@ final class LeagueFixtureRecoveryWriter
         if ($final && $kickoff->isFuture()) {
             return 'conflict';
         }
-        if ($status === 'NS' && !$kickoff->isFuture()) {
+        if ($status === 'NS' && ! $kickoff->isFuture()) {
             return 'skipped';
         }
 
         try {
-            return DB::transaction(function () use ($identity, $fields, $scores, $row, $round, $kickoff, $allowInsert, $apply) {
+            return DB::transaction(function () use ($identity, $fields, $scores, $row, $round, $kickoff, $allowInsert, $apply, $mode) {
                 $league = League::where('api_league_id', $identity['api_league_id'])->lockForUpdate()->first();
-                if (!$league) {
+                if (! $league) {
                     return 'conflict';
                 }
                 $fixture = Fixture::where('api_fixture_id', $identity['api_fixture_id'])->lockForUpdate()->first();
-                if (!$fixture && (!$allowInsert || $fields['status_short'] === 'PST')) {
+                if ($fixture && $mode === 'insert') {
+                    return 'conflict';
+                }
+                if (! $fixture && (! $allowInsert || $fields['status_short'] === 'PST')) {
                     return 'skipped';
                 }
                 $teams = [];
                 foreach (['home', 'away'] as $side) {
                     $apiId = $identity[$side.'_api_id'];
                     $team = Team::where('api_team_id', $apiId)->lockForUpdate()->first();
-                    if (!$team) {
+                    if (! $team) {
                         $name = data_get($row, "teams.$side.name");
-                        if ($fixture || !is_string($name) || trim($name) === '' || mb_strlen($name) > 100) {
+                        if ($mode !== 'reviewed' || $fixture || ! is_string($name) || trim($name) === '' || mb_strlen($name) > 100) {
                             return 'conflict';
                         }
                         // Never rename an established team or take over its public slug.
@@ -110,28 +148,76 @@ final class LeagueFixtureRecoveryWriter
                 $away = $teams['away'];
                 $score = $fixture ? FixtureScore::where('fixture_id', $fixture->id)->lockForUpdate()->first() : null;
                 if ($fixture) {
+                    if ($mode === 'recover' && ReviewedFixtures::protects($identity['api_fixture_id'])
+                        && (! $fixture->kick_off?->equalTo($kickoff) || ReviewedFixtures::rejects($fixture, $row))) {
+                        return 'conflict';
+                    }
                     if ((int) $fixture->league_id !== (int) $league->id || (int) $fixture->season !== $identity['season']
                         || (int) $fixture->home_team_id !== (int) $home->id || (int) $fixture->away_team_id !== (int) $away->id
                         || ($fixture->round && $round && $fixture->round !== $round)) {
                         return 'conflict';
                     }
                     if ($fixture->status_short === $fields['status_short'] && $fixture->kick_off?->equalTo($kickoff)) {
-                        if (!$score) {
+                        if ($mode === 'round') {
+                            if (! $score || $score->goals_home !== $scores['goals_home'] || $score->goals_away !== $scores['goals_away']) {
+                                return 'conflict';
+                            }
+                            if (filled($fixture->round)) {
+                                return 'unchanged';
+                            }
+                            $participants = [$home->id, $away->id];
+                            if (Fixture::where('league_id', $league->id)->where('season', $identity['season'])->where('round', $round)
+                                ->where(fn ($q) => $q->whereIn('home_team_id', $participants)->orWhereIn('away_team_id', $participants))
+                                ->lockForUpdate()->first()) {
+                                return 'conflict';
+                            }
+                            if ($apply) {
+                                $fixture->fill(['round' => $round])->saveOrFail();
+                            }
+
+                            return 'updated';
+                        }
+                        if (! $score) {
                             return in_array($fixture->status_short, ['FT', 'AWD'], true) ? 'conflict' : 'unchanged';
                         }
 
                         return $score->only(StaleFixturePolicy::SCORE_FIELDS) === $scores ? 'unchanged' : 'conflict';
                     }
-                    if (!FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, now('UTC'))) {
+                    if ($mode === 'round') {
+                        return 'conflict';
+                    }
+                    $revisit = $mode === 'recover' && in_array($fixture->status_short, self::REVISIT, true)
+                        && $fixture->kick_off?->lt(now('UTC')->subDay());
+                    if (! $revisit && ! FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, now('UTC'))) {
                         return 'skipped';
                     }
-                    if ($fixture->elapsed_minute !== null || $fixture->elapsed_extra !== null
+                    if ($revisit && ($fixture->updated_at?->gt(now('UTC')->subHours(2))
+                        || ($score?->updated_at && CarbonImmutable::parse($score->updated_at, 'UTC')->gt(now('UTC')->subHours(2))))) {
+                        return 'skipped';
+                    }
+                    // A stale live observation may advance to a verified final. Never erase
+                    // recorded progress on a reschedule or discard additional periods.
+                    if ($revisit && $fields['status_short'] === 'FT') {
+                        foreach (['home_extratime', 'away_extratime', 'home_penalties', 'away_penalties'] as $field) {
+                            if ($score?->$field !== null) {
+                                return 'conflict';
+                            }
+                        }
+                        foreach (['home_halftime', 'away_halftime', 'home_fulltime', 'away_fulltime'] as $field) {
+                            if ($score?->$field !== null && $scores[$field] !== $score->$field) {
+                                return 'conflict';
+                            }
+                        }
+                        if ($score && ($score->goals_home > $scores['goals_home'] || $score->goals_away > $scores['goals_away'])) {
+                            return 'conflict';
+                        }
+                    } elseif ($fixture->elapsed_minute !== null || $fixture->elapsed_extra !== null
                         || ($score && array_filter($score->only(StaleFixturePolicy::SCORE_FIELDS), fn ($v) => $v !== null))) {
                         return 'conflict';
                     }
                     if ($fixture->kick_off->toDateString() !== $kickoff->toDateString()
                         && MatchRoute::canonicalSlugs(collect([$fixture]))->has($fixture->id)
-                        && !MatchRoute::hasRescheduleAlias($fixture)) {
+                        && ! MatchRoute::hasRescheduleAlias($fixture)) {
                         return 'conflict';
                     }
                 }
@@ -148,11 +234,11 @@ final class LeagueFixtureRecoveryWriter
                 }
 
                 $outcome = $fixture ? 'updated' : 'inserted';
-                if (!$apply) {
+                if (! $apply) {
                     return $outcome;
                 }
                 foreach ($teams as $team) {
-                    if (!$team->exists) {
+                    if (! $team->exists) {
                         $team->save();
                     }
                 }

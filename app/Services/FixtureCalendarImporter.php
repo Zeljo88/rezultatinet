@@ -94,6 +94,9 @@ final class FixtureCalendarImporter
                 $outcome = DB::transaction(
                     function () use ($data, $fixtureId, $league, $homeApiId, $awayApiId, $timestamp, $season, $incomingStatus, $publicOnly): string {
                         $existing = Fixture::where('api_fixture_id', $fixtureId)->lockForUpdate()->first();
+                        if (\App\Support\ReviewedFixtures::rejects($existing, $data)) {
+                            return 'protected';
+                        }
                         if ($existing && in_array(FootballFixtureStatus::normalize($existing->status_short), self::PROTECTED_EXISTING_STATUSES, true)) {
                             return 'protected';
                         }

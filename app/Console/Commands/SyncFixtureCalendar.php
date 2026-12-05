@@ -6,6 +6,7 @@ use App\Exceptions\ApiFootballBlocked;
 use App\Exceptions\ApiFootballProviderResponseException;
 use App\Services\ApiFootballService;
 use App\Services\FixtureCalendarImporter;
+use App\Services\LeagueFixtureCoverage;
 use App\Support\FixtureCalendarWindow;
 use App\Support\LeagueRoute;
 use App\Support\SitemapLeaguePolicy;
@@ -57,7 +58,7 @@ class SyncFixtureCalendar extends Command
         // The narrower scope wins even if both week flags are enabled. Never schedule a second date sweep.
         $publicOnly = $this->option('public-only')
             || ($window === 'week' && config('api_football.calendar.schedule.public_week', false));
-        $ids = $publicOnly ? array_map(LeagueRoute::id(...), SitemapLeaguePolicy::SLUGS) : [];
+        $ids = array_map(LeagueRoute::id(...), SitemapLeaguePolicy::SLUGS);
         $summary = [
             'rows' => 0, 'accepted' => 0, 'upserted' => 0,
             'protected' => 0, 'skipped' => 0, 'failed' => 0,
@@ -73,6 +74,10 @@ class SyncFixtureCalendar extends Command
                         && gmdate('Y-m-d', $row['fixture']['timestamp']) === $date);
                 }
                 $current = $importer->import($payload, $publicOnly);
+                $differences = app(LeagueFixtureCoverage::class)->calendarDifferences($date, $payload, $ids);
+                if ($differences) {
+                    Log::channel('api_football')->warning('calendar_coverage_review', compact('window', 'date', 'differences'));
+                }
                 foreach (['rows', 'accepted', 'upserted', 'protected', 'skipped', 'failed'] as $key) {
                     $summary[$key] += $current[$key];
                 }

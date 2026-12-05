@@ -17,6 +17,22 @@ final class MatchRoute
         'borac-cacak-vs-dubocica-29-11-2026' => [287, 2026, 1554232],
         'graficar-vs-naftagas-28-11-2026' => [287, 2026, 1554233],
         'leotar-vs-omarska-21-11-2026' => [317, 2026, 1609968],
+        'feronikeli-vs-prishtina-29-11-2026' => [664, 2026, 1650511],
+        'jarun-vs-uljanik-04-12-2026' => [946, 2026, 1595313],
+        'velez-vs-borac-banja-luka-18-10-2026' => [315, 2026, 1635087],
+        'rayo-vallecano-vs-athletic-club-1-10-10-2026' => [140, 2026, 1570410],
+        'vukovar-vs-dubrava-zagreb-17-10-2026' => [211, 2026, 1590189],
+        'kustosija-vs-sesvete-04-12-2026' => [211, 2026, 1590238],
+        'metalac-gm-vs-fk-vozdovac-01-12-2026' => [287, 2026, 1554235],
+        'loznica-vs-metalac-gm-05-12-2026' => [287, 2026, 1554241],
+        'graficar-vs-borac-cacak-12-12-2026' => [287, 2026, 1554246],
+        'javor-vs-semendrija-1924-12-12-2026' => [287, 2026, 1554247],
+        'jedinstvo-ub-vs-napredak-12-12-2026' => [287, 2026, 1554248],
+        'metalac-gm-vs-naftagas-12-12-2026' => [287, 2026, 1554249],
+        'teleoptik-vs-loznica-12-12-2026' => [287, 2026, 1554250],
+        'tsc-backa-topola-vs-fk-vozdovac-12-12-2026' => [287, 2026, 1554251],
+        'ofk-vrsac-vs-fk-spartak-zdrepceva-krv-12-12-2026' => [287, 2026, 1554252],
+        'ofk-bor-1919-vs-dubocica-12-12-2026' => [287, 2026, 1554330],
     ];
 
     private static function aliasQuery(string $slug): \Illuminate\Database\Eloquent\Builder

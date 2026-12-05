@@ -6,6 +6,7 @@ use App\Contracts\ApiFootballQuotaStore;
 use App\Models\Fixture;
 use App\Services\LeagueFixtureRecoveryWriter;
 use App\Services\StaleFixturePolicy;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -20,8 +21,9 @@ class LeagueFixtureRecoveryWriterTest extends IsolatedSchemaTestCase
     {
         parent::setUp();
         $this->travelTo(now('UTC')->setDate(2026, 12, 5)->startOfDay());
-        $this->writer = new LeagueFixtureRecoveryWriter();
+        $this->writer = new LeagueFixtureRecoveryWriter;
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER UNIQUE)');
+        DB::statement('CREATE TABLE standings (league_id INTEGER, season INTEGER, team_id INTEGER, played INTEGER, win INTEGER, draw INTEGER, lose INTEGER, goals_for INTEGER, goals_against INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, api_team_id INTEGER UNIQUE, name TEXT, slug TEXT UNIQUE, created_at TEXT, updated_at TEXT)');
         DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, api_fixture_id INTEGER UNIQUE, league_id INTEGER, season INTEGER, round TEXT, home_team_id INTEGER, away_team_id INTEGER, kick_off TEXT, status_short TEXT, status_long TEXT, elapsed_minute INTEGER, elapsed_extra INTEGER, created_at TEXT, updated_at TEXT)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER UNIQUE, updated_at TEXT, '.implode(' INTEGER, ', StaleFixturePolicy::SCORE_FIELDS).' INTEGER)');
@@ -34,7 +36,7 @@ class LeagueFixtureRecoveryWriterTest extends IsolatedSchemaTestCase
 
     private function row(string $status = 'FT', string $date = '2026-11-21 12:00:00'): array
     {
-        $time = \Carbon\CarbonImmutable::parse($date, 'UTC');
+        $time = CarbonImmutable::parse($date, 'UTC');
         $empty = ['home' => null, 'away' => null];
         $goals = $status === 'FT' ? ['home' => 2, 'away' => 0] : $empty;
 
@@ -59,7 +61,6 @@ class LeagueFixtureRecoveryWriterTest extends IsolatedSchemaTestCase
 
     public function test_daily_command_recovers_the_pending_match_without_bootstrapping_unrelated_games(): void
     {
-        DB::statement('CREATE TABLE standings (league_id INTEGER, season INTEGER)');
         $this->pending();
         $other = $this->row('FT', '2026-11-14 12:00:00');
         $other['fixture']['id'] = 999;
@@ -80,6 +81,142 @@ class LeagueFixtureRecoveryWriterTest extends IsolatedSchemaTestCase
         $this->assertDatabaseHas('fixtures', ['id' => 17, 'api_fixture_id' => 123, 'status_short' => 'FT']);
         $this->assertDatabaseHas('fixture_scores', ['fixture_id' => 17, 'home_halftime' => 1, 'home_fulltime' => 2, 'away_fulltime' => 0]);
         $this->assertDatabaseMissing('fixtures', ['api_fixture_id' => 999]);
+    }
+
+    private function roster(int $league = 210, int $count = 10): void
+    {
+        DB::table('leagues')->update(['api_league_id' => $league]);
+        foreach (range(1, $count) as $team) {
+            DB::table('teams')->insertOrIgnore(['id' => $team, 'api_team_id' => 100 + $team, 'name' => 'Team '.$team]);
+            DB::table('standings')->insert(['league_id' => 1, 'season' => 2026, 'team_id' => $team,
+                'played' => (int) ($team <= 2), 'win' => (int) ($team === 1), 'draw' => 0, 'lose' => (int) ($team === 2),
+                'goals_for' => $team === 1 ? 2 : 0, 'goals_against' => $team === 2 ? 2 : 0]);
+        }
+    }
+
+    private function feed(array $rows): void
+    {
+        $quota = $this->mock(ApiFootballQuotaStore::class);
+        $quota->expects('reserve')->once()->with('fixture_repair', 'LeagueFixtureRecovery')->andReturn(['allowed' => true]);
+        $quota->allows('record');
+        Http::preventStrayRequests();
+        Http::fake(['*/fixtures*' => Http::response(['errors' => [], 'paging' => ['current' => 1, 'total' => 1],
+            'results' => count($rows), 'response' => $rows])]);
+    }
+
+    public function test_standings_gap_without_pending_imports_only_the_missing_result_and_replay_costs_nothing(): void
+    {
+        $this->roster();
+        $row = $this->row();
+        $row['league'] = ['id' => 210, 'season' => 2026, 'round' => 'Regular Season - 1'];
+        $this->feed([$row]);
+        $this->artisan('fixtures:recover-overdue')->expectsOutput('Eligible batches: 1')->assertSuccessful();
+        Http::assertNothingSent();
+        $this->artisan('fixtures:recover-overdue --apply')->assertSuccessful();
+        $this->assertDatabaseHas('fixtures', ['api_fixture_id' => 123, 'status_short' => 'FT']);
+        $this->assertDatabaseHas('fixture_scores', ['goals_home' => 2, 'goals_away' => 0]);
+        $this->artisan('fixtures:recover-overdue --apply')->expectsOutput('Eligible batches: 0')->assertSuccessful();
+        Http::assertSentCount(1);
+    }
+
+    public function test_partial_or_ambiguous_reconstruction_rolls_back_and_cools_down(): void
+    {
+        $this->roster();
+        $row = $this->row();
+        $row['league'] = ['id' => 210, 'season' => 2026, 'round' => 'Regular Season - 1'];
+        $row['goals']['home'] = $row['score']['fulltime']['home'] = 3;
+        $this->feed([$row]);
+        $this->artisan('fixtures:recover-overdue --apply')->assertFailed();
+        $this->assertDatabaseCount('fixtures', 0);
+        $this->assertDatabaseCount('fixture_scores', 0);
+        $this->artisan('fixtures:recover-overdue --apply')->expectsOutput('Eligible batches: 0')->assertSuccessful();
+        Http::assertSentCount(1);
+    }
+
+    public function test_uefa_qualifying_does_not_mask_a_gap_and_only_a_verified_missing_stage_label_is_filled(): void
+    {
+        $this->roster(3, 36);
+        $row = $this->row();
+        $row['league'] = ['id' => 3, 'season' => 2026, 'round' => 'League Stage - 1'];
+        $qualifying = $row;
+        $qualifying['fixture']['id'] = 124;
+        $qualifying['league']['round'] = '3rd Qualifying Round';
+        $qualifying['fixture']['date'] = '2026-08-01T12:00:00+00:00';
+        $qualifying['fixture']['timestamp'] = strtotime($qualifying['fixture']['date']);
+        $this->assertSame('inserted', $this->writer->write($qualifying, true, true));
+        $this->assertSame('inserted', $this->writer->write($row, true, true));
+        DB::table('fixtures')->where('api_fixture_id', 123)->update(['round' => null]);
+        $this->assertSame('updated', $this->writer->fillRound($row, false));
+        $this->assertDatabaseHas('fixtures', ['api_fixture_id' => 123, 'round' => null]);
+        $bad = $row;
+        $bad['teams']['home']['id'] = 103;
+        $this->assertSame('conflict', $this->writer->fillRound($bad, true));
+        $this->feed([$qualifying, $row]);
+        $this->artisan('fixtures:recover-overdue --apply')->assertSuccessful();
+        $this->assertDatabaseHas('fixtures', ['api_fixture_id' => 123, 'round' => 'League Stage - 1']);
+        $this->artisan('fixtures:recover-overdue --apply')->expectsOutput('Eligible batches: 0')->assertSuccessful();
+        $this->assertDatabaseCount('fixtures', 2);
+        Http::assertSentCount(1);
+    }
+
+    public function test_archive_and_unknown_roster_never_trigger_a_standings_request(): void
+    {
+        $this->roster();
+        DB::table('standings')->where('team_id', 10)->update(['season' => 2025]);
+        Http::preventStrayRequests();
+        Http::fake();
+        $this->artisan('fixtures:recover-overdue --apply')->expectsOutput('Eligible batches: 0')->assertSuccessful();
+        Http::assertNothingSent();
+    }
+
+    public function test_unknown_club_after_a_valid_candidate_rolls_back_the_entire_import(): void
+    {
+        $this->roster();
+        $row = $this->row();
+        $row['league'] = ['id' => 210, 'season' => 2026, 'round' => 'Regular Season - 1'];
+        $extra = $row;
+        $extra['fixture']['id'] = 777;
+        $extra['teams']['away']['id'] = 999;
+        $this->feed([$row, $extra]);
+        $this->artisan('fixtures:recover-overdue --apply')->assertFailed();
+        $this->assertDatabaseCount('teams', 10);
+        $this->assertDatabaseCount('fixtures', 0);
+        $this->assertDatabaseCount('fixture_scores', 0);
+    }
+
+    public function test_a_recent_live_match_never_triggers_overdue_recovery(): void
+    {
+        $this->pending('2H');
+        DB::table('fixtures')->update(['updated_at' => now()->subMinutes(5)]);
+        Http::preventStrayRequests();
+        Http::fake();
+        $this->artisan('fixtures:recover-overdue --apply')->expectsOutput('Eligible batches: 0')->assertSuccessful();
+        Http::assertNothingSent();
+    }
+
+    public function test_stale_live_can_finish_but_recent_progress_and_scored_reschedules_are_held(): void
+    {
+        $this->pending('1H');
+        DB::table('fixtures')->update(['elapsed_minute' => 30, 'updated_at' => now()->subMinutes(30)]);
+        DB::table('fixture_scores')->update(['goals_home' => 1, 'goals_away' => 0]);
+        $this->assertSame('skipped', $this->writer->recover($this->row()));
+        DB::table('fixtures')->update(['updated_at' => now()->subDays(2)]);
+        $this->assertSame('conflict', $this->writer->recover($this->row('NS', '2027-03-01')));
+        $this->assertSame('updated', $this->writer->recover($this->row()));
+        $this->assertDatabaseHas('fixture_scores', ['fixture_id' => 17, 'goals_home' => 2]);
+    }
+
+    public function test_postponed_fixture_can_finish_and_reviewed_identity_rejects_superseded_clock(): void
+    {
+        $this->pending('PST');
+        $row = $this->row();
+        $this->assertSame('updated', $this->writer->recover($row, false));
+        DB::table('fixtures')->update(['api_fixture_id' => 1570410]);
+        $row['fixture']['id'] = 1570410;
+        $old = $this->row('FT', '2026-10-10 12:00:00');
+        $old['fixture']['id'] = 1570410;
+        $this->assertSame('conflict', $this->writer->recover($old));
+        $this->assertSame('updated', $this->writer->recover($row));
     }
 
     public function test_dry_run_then_final_preserves_ids_half_time_zero_scores_and_replay(): void
