@@ -23,7 +23,7 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         Http::preventStrayRequests();
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, current_season INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
-        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, home_team_id INTEGER, away_team_id INTEGER, kick_off TEXT, status_short TEXT, status_long TEXT, season INTEGER)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, home_team_id INTEGER, away_team_id INTEGER, kick_off TEXT, round TEXT, status_short TEXT, status_long TEXT, season INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER, goals_home INTEGER, goals_away INTEGER)');
         DB::statement('CREATE TABLE standings (id INTEGER PRIMARY KEY, league_id INTEGER, team_id INTEGER, season INTEGER, rank INTEGER, played INTEGER, win INTEGER, draw INTEGER, lose INTEGER, goals_for INTEGER, goals_against INTEGER, goal_diff INTEGER, points INTEGER, updated_at TEXT)');
         DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER, assists INTEGER)');
