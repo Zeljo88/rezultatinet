@@ -2,6 +2,9 @@
     $rows = $group['fixtures'] ?? $group;
     $statuses = implode(' ', array_unique(array_column($rows, 'filter_key')));
     $open = $group['expanded'] ?? true;
+    // Keep names, links, scores and controls in the initial HTML. Hidden leagues
+    // only need their decorative crest elements once a visitor opens them.
+    $deferCrests = !$open;
     $leagueSlug = $rows[0]['league_slug'] ?? null;
     $showHnlScorers = $leagueSlug === 'hnl' && ($sections['hnlScorers'] ?? \App\Support\LeagueScorerData::hnlAvailable());
     $parts = explode(' — ', $leagueName, 2);
@@ -82,11 +85,14 @@
 <div class="score-clock"><?php if ($live): ?><i class="score-live-dot" aria-hidden="true"></i><?php endif; ?><span>{{ $clock }}</span><?php if ($notice): ?><small>{{ $notice }}</small><?php endif; ?></div>
 <div class="score-teams">
 <?php foreach (['home', 'away'] as $side): ?>
-<div class="score-team"><span class="score-crest" aria-hidden="true"><small>{{ mb_strtoupper(mb_substr($fixture[$side.'_team_name'], 0, 1)) }}</small>
+<div class="score-team"<?php if ($deferCrests): ?> data-crest="{{ $fixture[$side.'_team_logo'] ?? '' }}"<?php endif; ?>>
+<?php if (!$deferCrests): ?>
+<span class="score-crest" aria-hidden="true"><small>{{ mb_strtoupper(mb_substr($fixture[$side.'_team_name'], 0, 1)) }}</small>
 <?php if ($logo = $fixture[$side.'_team_logo'] ?? null): ?>
 <img src="{{ $logo }}" alt="" loading="lazy" onload="this.previousElementSibling.hidden = true" onerror="this.hidden = true">
 <?php endif; ?>
 </span>
+<?php endif; ?>
 <?php if ($type === 'football' && !empty($fixture[$side.'_team_slug'])): ?>
 <a href="/tim/{{ $fixture[$side.'_team_slug'] }}">{{ $fixture[$side.'_team_name'] }}</a>
 <?php else: ?>

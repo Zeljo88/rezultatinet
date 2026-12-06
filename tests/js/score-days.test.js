@@ -2,6 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreDays } from '../../resources/js/score-days.js';
 
+test('deferred crests follow filters and favourites without replacing team links or duplicating images', t => {
+    const previous = globalThis.document;
+    t.after(() => {
+        if (previous === undefined) delete globalThis.document;
+        else globalThis.document = previous;
+    });
+    globalThis.document = { createElement: tag => ({
+        tag, children: [], setAttribute(key, value) { this[key] = value; },
+        append(child) { this.children.push(child); },
+    }) };
+    const link = { textContent: 'Široki Brijeg' };
+    const crests = [];
+    const row = { dataset: { status: 'zakazano' }, querySelector: () => ({ dataset: { match: '17' } }) };
+    const team = {
+        dataset: { crest: '/club.png' }, lastElementChild: link,
+        closest: () => row, prepend: node => crests.push(node),
+    };
+    const league = { querySelectorAll: selector => selector === '[data-crest]' && 'crest' in team.dataset ? [team] : [] };
+    scoreDays.expand(league, 'uzivo', new Set());
+    scoreDays.expand(league, 'favoriti', new Set([18]));
+    assert.equal(crests.length, 0);
+    scoreDays.expand(league, 'favoriti', new Set([17]));
+    scoreDays.expand(league, 'sve', new Set());
+    assert.equal(crests.length, 1);
+    assert.equal(crests[0].children[0].textContent, 'Š');
+    assert.equal(crests[0].children[1].src, '/club.png');
+    assert.equal(team.lastElementChild, link);
+});
+
 function page(day, versions, markers = [], count = 10) {
     const groups = versions.map(sectionVersion => ({ dataset: { sectionVersion } }));
     const inert = { importNode: node => structuredClone(node) };

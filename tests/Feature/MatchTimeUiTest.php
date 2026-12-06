@@ -165,6 +165,32 @@ class MatchTimeUiTest extends IsolatedSchemaTestCase
         $this->assertStringNotContainsString('data-reuse-section=', $board->html());
     }
 
+    public function test_direct_day_defers_only_hidden_crests_and_keeps_every_public_link(): void
+    {
+        $logo = 'https://example.test/logo.png?a=1&b=2';
+        DB::table('teams')->where('id', 1506)->update(['logo_url' => $logo]);
+        foreach ([1, 2, 3, 4] as $league) {
+            if ($league > 1) {
+                DB::table('leagues')->insert(['id' => $league, 'api_league_id' => 9000 + $league, 'name' => 'League '.$league]);
+            }
+            $id = $this->fixture("2026-10-09 1{$league}:00:00", 'FT');
+            DB::table('fixtures')->where('id', $id)->update(['league_id' => $league]);
+            DB::table('fixture_scores')->insert(['fixture_id' => $id, 'goals_home' => 2, 'goals_away' => 1]);
+        }
+        foreach ([1, 2] as $visit) {
+            $html = $this->get('/jucer')->assertOk()->getContent();
+            $doc = new \DOMDocument();
+            $doc->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+            $xpath = new \DOMXPath($doc);
+            $this->assertSame(4, $xpath->query('//div[@class="score-match"]//a[starts-with(@href,"/utakmica/")]')->length);
+            $this->assertSame(4, $xpath->query('//div[@class="score-match"]//a[@href="/tim/arsenal"]')->length);
+            $this->assertSame(3, $xpath->query('//span[@class="score-crest"]/img')->length);
+            $this->assertSame($logo, $xpath->evaluate('string(//*[@data-crest]/@data-crest)'));
+            $this->assertSame(4, substr_count($html, '<b>2</b><b>1</b>'));
+            $this->assertStringContainsString('OneSignalSDK.page.js" async', $html);
+        }
+    }
+
     public function test_busy_day_keeps_rows_in_html_and_out_of_every_livewire_update(): void
     {
         $rows = [];
