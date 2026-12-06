@@ -9,6 +9,7 @@ use App\Support\LeagueRound;
 use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
+use App\Support\ResultRounds;
 use Carbon\CarbonInterface;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
@@ -26,7 +27,9 @@ class LeagueSchedule extends Component
     public array $recentFixtures   = [];
     public bool $resultsOnly = false;
     public int $resultsPage = 1;
-    public bool $hasMoreResults = false;
+    public ?string $requestedRound = null;
+    private array $roundLinks = [];
+    private int $activeRound = 0;
 
     public function mount(string $slug): void
     {
@@ -38,13 +41,16 @@ class LeagueSchedule extends Component
             $page = filter_var(request()->query('stranica', 1), FILTER_VALIDATE_INT);
             abort_unless($page > 0 && $page <= intdiv(PHP_INT_MAX, 30), 404);
             $this->resultsPage = $page;
+            $round = request()->query('kolo');
+            abort_if(request()->has('kolo') && (!is_string($round) || $round === '' || request()->has('stranica')), 404);
+            $this->requestedRound = $round;
         }
     }
 
     protected function loadFixtures(?int $fixtureSeason, CarbonInterface $now, bool $archive, bool $confirmedOnly, array $excluded): void
     {
         if ($fixtureSeason === null) {
-            abort_if($this->resultsPage > 1, 404);
+            abort_if($this->resultsPage > 1 || $this->requestedRound !== null, 404);
             $this->upcomingFixtures = $this->recentFixtures = [];
 
             return;
@@ -92,10 +98,28 @@ class LeagueSchedule extends Component
             ->where('kick_off', '<=', $now)
             ->orderByDesc('kick_off')->orderByDesc('id');
         if ($this->resultsOnly) {
-            $page = $finished->simplePaginate(30, ['*'], 'stranica', $this->resultsPage);
-            $recent = $page->getCollection();
-            abort_if($this->resultsPage > 1 && $recent->isEmpty(), 404);
-            $this->hasMoreResults = $page->hasMorePages();
+            [$pages, $default] = ResultRounds::pages((clone $finished)->toBase()->get(['id', 'round', 'kick_off']));
+            $this->activeRound = $default;
+            if ($this->requestedRound !== null) {
+                $index = array_search($this->requestedRound, array_column($pages, 'key'), true);
+                abort_if($index === false, 404);
+                $this->activeRound = $index;
+            } elseif ($this->resultsPage > 1) {
+                // Existing numbered links still open a results page. Page one
+                // is the default even when an advanced round is above it.
+                $indices = array_values(array_diff(array_keys($pages), [$default]));
+                $this->activeRound = $indices[$this->resultsPage - 2] ?? abort(404);
+            }
+            $this->roundLinks = [];
+            foreach ($pages as $i => $page) {
+                $query = '?prikaz=rezultati';
+                if ($i !== $default) {
+                    $query .= str_starts_with($pages[0]['key'], 'ostalo-')
+                        ? '&stranica='.($i + 1) : '&kolo='.rawurlencode($page['key']);
+                }
+                $this->roundLinks[] = ['label' => $page['label'], 'query' => $query];
+            }
+            $recent = $finished->whereKey($pages[$this->activeRound]['ids'] ?? [])->get();
         } else {
             $recent = $finished->when($this->slug !== 'hnl', fn ($query) => $query->limit(20))->get();
         }
@@ -170,17 +194,25 @@ class LeagueSchedule extends Component
             default => "{$leagueName} {$season}. Dostupni termini i rezultati na rezultati.net.",
         };
         $canonicalUrl = url("/liga/{$this->slug}/raspored");
+        $suffix = '';
         if ($this->resultsOnly) {
-            $suffix = $this->resultsPage > 1 ? ' · Stranica '.$this->resultsPage : '';
+            $selected = $this->roundLinks[$this->activeRound] ?? null;
+            $query = $selected['query'] ?? '?prikaz=rezultati';
+            if ($query !== '?prikaz=rezultati') {
+                $suffix = ' · '.(str_contains($query, '&stranica=') ? 'Stranica '.$this->resultsPage : $selected['label']);
+            }
             $metaTitle = "{$leagueName} Rezultati {$season}{$suffix} | rezultati.net";
             $metaDescription = empty($this->recentFixtures)
                 ? "{$leagueName} — trenutačno nema dostupnih rezultata."
                 : ($archive ? 'Arhiva' : 'Rezultati')." · {$leagueName} {$season}{$suffix}. Odigrane utakmice, datumi i rezultati po klubovima.";
-            $canonicalUrl .= '?prikaz=rezultati'.($this->resultsPage > 1 ? '&stranica='.$this->resultsPage : '');
+            $canonicalUrl .= $query;
         }
 
         return view('livewire.league-schedule', [
             'season'     => $season,
+            'roundLinks' => $this->roundLinks,
+            'activeRound' => $this->activeRound,
+            'resultsSuffix' => $suffix,
             'leagueName' => $leagueName,
             'leagueRound' => $leagueRound,
             'regionalLeague' => $regional,

@@ -19,7 +19,7 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
 
         DB::statement('CREATE TABLE leagues (id INTEGER PRIMARY KEY, api_league_id INTEGER, name TEXT, current_season INTEGER)');
         DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
-        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, kick_off TEXT, status_short TEXT, status_long TEXT, home_team_id INTEGER, away_team_id INTEGER)');
+        DB::statement('CREATE TABLE fixtures (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, round TEXT, kick_off TEXT, status_short TEXT, status_long TEXT, home_team_id INTEGER, away_team_id INTEGER)');
         DB::statement('CREATE TABLE fixture_scores (id INTEGER PRIMARY KEY, fixture_id INTEGER, home_fulltime INTEGER, away_fulltime INTEGER)');
         DB::statement('CREATE TABLE player_stats (id INTEGER PRIMARY KEY, league_id INTEGER, season TEXT, goals INTEGER)');
         DB::table('leagues')->insert([
@@ -90,6 +90,41 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         $page = $this->get('/liga/premier-league/raspored')->assertOk()
             ->assertSeeInOrder(['12.2026.', '01.2027.', '/utakmica/domaci-klub-vs-gostujuci-klub-13-01-2027'], false);
         $this->assertSame(23, substr_count($page->getContent(), 'class="league-match"'));
+        Http::assertNothingSent();
+    }
+
+    public function test_results_show_one_whole_round_with_stable_links_and_a_sensible_default(): void
+    {
+        $path = '/liga/premier-league/raspored?prikaz=rezultati';
+        $add = function ($round, $date, $status = 'FT') {
+            $id = $this->fixture(1, 2026, $date.' 14:00:00', $status);
+            DB::table('fixtures')->where('id', $id)->update(['round' => $round]);
+        };
+        $add('Regular Season - 14', '2026-11-26');
+        $add('Regular Season - 14', '2026-11-27', 'PEN');
+        $add('Regular Season - 14', '2026-11-28', 'NS');
+        $add('Regular Season - 23', '2026-10-10');
+        $add('Regular Season - 2', '2026-08-10');
+        $add('Regular Season - 2', '2026-11-29');
+        foreach (range(1, 31) as $i) {
+            $add('Regular Season - 13', '2026-11-18');
+        }
+        $add('League Stage - 2', '2026-08-02');
+        $add(null, '2026-08-01');
+        $first = $this->get($path)->assertOk()->assertSee('<summary>14. kolo</summary>', false)
+            ->assertSee('26.11.2026')->assertSee('Penali')->assertDontSee('29.11.2026')
+            ->assertSee('kolo=13')->assertSee('kolo=23')->assertSee('Ligaška faza · 2. kolo');
+        $this->assertSame(2, substr_count($first->getContent(), 'class="league-match"'));
+        $older = $this->get($path.'&kolo=13')->assertOk()->assertSee('Rezultati 2026/27 · 13. kolo')
+            ->assertSee('prikaz=rezultati&amp;kolo=13', false)->assertDontSee('26.11.2026');
+        $this->assertSame(31, substr_count($older->getContent(), 'class="league-match"'));
+        $this->get($path.'&kolo=2')->assertOk()->assertSee('10.08.2026')->assertSee('29.11.2026')->assertDontSee('02.08.2026');
+        $this->get($path.'&kolo=faza-League%20Stage-2')->assertOk()->assertSee('02.08.2026')->assertDontSee('10.08.2026');
+        $this->get($path.'&kolo=ostalo-1')->assertOk()->assertSee('01.08.2026');
+        $this->get($path.'&stranica=2')->assertOk();
+        foreach (['', '999', '14&stranica=2'] as $invalid) {
+            $this->get($path.'&kolo='.$invalid)->assertNotFound();
+        }
         Http::assertNothingSent();
     }
 

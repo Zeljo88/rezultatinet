@@ -165,6 +165,15 @@
 .league-pair b { margin-left: auto; padding-left: .65rem; font-variant-numeric: tabular-nums; }
 .league-pager { display: flex; justify-content: space-between; font-size: .875rem; }
 .league-pager a { padding: .75rem .25rem; }
+.result-rounds { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; align-items: start; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid #303330; text-align: center; }
+.result-rounds :is(a,summary,strong), .result-rounds > span { min-height: 44px; padding: .65rem .3rem; border-radius: .5rem; overflow-wrap: anywhere; }
+.result-rounds > :is(a,span) { font-size: 1.25rem; line-height: 1.25; }
+.result-rounds > span { color: #747974; }
+.result-rounds a, .result-rounds summary { background: #272b28; color: var(--lime); }
+.result-rounds summary { cursor: pointer; font-weight: 700; }
+.result-rounds details div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7rem),1fr)); gap: .35rem; margin-top: .5rem; max-height: 16rem; overflow: auto; font-size: .875rem; }
+.result-rounds a:hover, .result-rounds a[aria-current] { background: var(--lime); color: #111; }
+.result-rounds ~ div .league-match { grid-template-columns: 5rem minmax(0,1fr); }
 @media (max-width: 639px) {
     .league-centre { margin-inline: .5rem; }
     .league-identity { padding: .8rem; gap: .6rem; }

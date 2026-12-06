@@ -4,7 +4,7 @@
     $hasSchedule = \App\Support\LeagueRoute::hasSchedule($slug);
     $title = \App\Support\LeagueRoute::title($slug, $heading);
     $seasonText = $displaySeason === \App\Support\LeagueSeason::FALLBACK ? '' : ' '.$displaySeason;
-    $pageSuffix = ($resultsPage ?? 1) > 1 ? ' · Stranica '.$resultsPage : '';
+    $pageSuffix = $resultsSuffix ?? '';
     $countryLabel = match ($league->country) {
         'Croatia' => 'Hrvatska', 'Bosnia', 'Bosnia and Herzegovina' => 'Bosna i Hercegovina',
         'Serbia' => 'Srbija', 'Slovenia' => 'Slovenija', 'Macedonia' => 'Sjeverna Makedonija',

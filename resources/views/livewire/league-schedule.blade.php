@@ -71,9 +71,35 @@
         @if(empty($recentFixtures))
             <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema odigranih utakmica.' : 'Trenutačno nemamo potvrđene rezultate za prikaz.' }}</p>
         @else
+            @if($resultsOnly && $roundLinks)
+                <nav class="result-rounds" aria-label="Odabir kola">
+                    @if(isset($roundLinks[$activeRound - 1]))
+                        <a rel="prev" href="{{ $roundLinks[$activeRound - 1]['query'] }}" aria-label="Prikaži {{ $roundLinks[$activeRound - 1]['label'] }}">←</a>
+                    @else
+                        <span aria-hidden="true">←</span>
+                    @endif
+                    @if(count($roundLinks) > 1)
+                        <details>
+                            <summary>{{ $roundLinks[$activeRound]['label'] }}</summary>
+                            <div>
+                                @foreach($roundLinks as $i => $item)
+                                    <a href="{{ $item['query'] }}" @if($i === $activeRound) aria-current="page" @endif>{{ $item['label'] }}</a>
+                                @endforeach
+                            </div>
+                        </details>
+                    @else
+                        <strong>{{ $roundLinks[$activeRound]['label'] }}</strong>
+                    @endif
+                    @if(isset($roundLinks[$activeRound + 1]))
+                        <a rel="next" href="{{ $roundLinks[$activeRound + 1]['query'] }}" aria-label="Prikaži {{ $roundLinks[$activeRound + 1]['label'] }}">→</a>
+                    @else
+                        <span aria-hidden="true">→</span>
+                    @endif
+                </nav>
+            @endif
             <div class="divide-y divide-[#2a2a2a]">
                 @php($compactHistory = !$resultsOnly && !$upcomingFixtures && empty($leagueRound['hasPending']) && $slug !== 'hnl' && count($recentFixtures) > 5)
-                @include('livewire.partials.league-matches', ['matches' => $compactHistory ? array_slice($recentFixtures, 0, 5) : $recentFixtures])
+                @include('livewire.partials.league-matches', ['matches' => $compactHistory ? array_slice($recentFixtures, 0, 5) : $recentFixtures, 'hideRound' => $resultsOnly])
                 @if($compactHistory)
                     <a class="block px-4 py-3 text-sm text-[#CCFF00] hover:underline" href="/liga/{{ $slug }}/raspored?prikaz=rezultati">Svi dostupni rezultati</a>
                 @endif
@@ -82,10 +108,10 @@
     </section>
     @endif
 
-    @if($resultsOnly && ($resultsPage > 1 || $hasMoreResults))
+    @if($resultsOnly && count($roundLinks) > 1)
         <nav class="league-pager" aria-label="Stranice rezultata">
-            @if($resultsPage > 1)<a href="?prikaz=rezultati{{ $resultsPage > 2 ? '&stranica='.($resultsPage - 1) : '' }}">← Noviji rezultati</a>@endif
-            @if($hasMoreResults)<a class="ml-auto" href="?prikaz=rezultati&amp;stranica={{ $resultsPage + 1 }}">Stariji rezultati →</a>@endif
+            @if(isset($roundLinks[$activeRound - 1]))<a href="{{ $roundLinks[$activeRound - 1]['query'] }}">← {{ str_contains($roundLinks[$activeRound]['query'], 'stranica=') ? 'Noviji rezultati' : $roundLinks[$activeRound - 1]['label'] }}</a>@endif
+            @if(isset($roundLinks[$activeRound + 1]))<a class="ml-auto" href="{{ $roundLinks[$activeRound + 1]['query'] }}">{{ str_contains($roundLinks[$activeRound + 1]['query'], 'stranica=') ? 'Stariji rezultati' : $roundLinks[$activeRound + 1]['label'] }} →</a>@endif
         </nav>
     @endif
 
