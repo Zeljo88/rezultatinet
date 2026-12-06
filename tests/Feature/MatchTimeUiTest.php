@@ -106,11 +106,37 @@ class MatchTimeUiTest extends IsolatedSchemaTestCase
                 $this->assertSame($day, $component->selectedDate);
                 $this->assertSame(2, $component->counts['all']);
                 $this->assertSame(2, $component->counts['upcoming']);
-                $rows = collect($component->fixtures)->flatMap(fn ($group) => $group['fixtures'] ?? $group);
+                $rows = collect($component->render()->getData()['fixtures'])->flatMap(fn ($group) => $group['fixtures'] ?? $group);
                 $this->assertCount(2, $rows);
                 $this->assertSame($start, Carbon::parse($rows[0]['kick_off'])->utc()->format('Y-m-d H:i:s'));
             }
         }
+    }
+
+    public function test_busy_day_keeps_rows_in_html_and_out_of_every_livewire_update(): void
+    {
+        $rows = [];
+        for ($i = 1; $i <= 1100; $i++) {
+            $rows[] = ['api_fixture_id' => 300000 + $i, 'league_id' => 1, 'home_team_id' => 1506,
+                'away_team_id' => 1507, 'season' => 2026, 'kick_off' => '2026-10-10 12:00:00', 'status_short' => 'NS'];
+        }
+        foreach (array_chunk($rows, 100) as $chunk) {
+            DB::table('fixtures')->insert($chunk);
+        }
+        $this->fixture('2026-10-11 13:00:00');
+        $board = Livewire::test(LiveScores::class)->assertSet('counts.all', 1100);
+        $this->assertSame(1100, substr_count($board->html(), 'class="score-match"'));
+        foreach ([['setDate', '2026-10-11'], ['setDate', '2026-10-10'], ['loadFixtures'], ['$refresh']] as $action) {
+            $this->assertArrayNotHasKey('fixtures', $board->snapshot['data']);
+            $this->assertLessThan(4096, strlen(json_encode($board->snapshot, JSON_THROW_ON_ERROR)));
+            if ($action[0] === 'loadFixtures') {
+                DB::table('fixtures')->where('api_fixture_id', 300001)->update(['status_short' => '1H']);
+            }
+            $board->call(...$action)->assertHasNoErrors();
+            $this->assertSame($board->get('selectedDate') === '2026-10-11' ? 1 : 1100,
+                substr_count($board->html(), 'class="score-match"'));
+        }
+        $board->assertSet('counts.live', 1)->assertSee('data-status="uzivo"', false);
     }
 
     public function test_daily_filters_match_the_rows_and_keep_overdue_games_out_of_the_schedule(): void

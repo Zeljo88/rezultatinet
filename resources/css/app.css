@@ -38,6 +38,9 @@
 .score-favorites span { font-size: 1rem; line-height: 1; }
 .score-live-dot { display: inline-block; flex: none; width: .4rem; height: .4rem; border-radius: 50%; background: #ff7468; }
 .score-days { border-top: 1px solid #2a2e2a; padding-block: .35rem; }
+.score-days[aria-busy=true] :is(button, label, select) { cursor: progress; }
+.score-day-message { margin: 0; padding: .25rem .7rem .65rem; text-align: center; font-size: .82rem; color: var(--score-accent); }
+.score-day-error { color: #ffaba0; }
 .score-step, .score-day, .score-calendar { color: #abb3a9; cursor: pointer; }
 .score-step { border-radius: .4rem; font-size: 1.5rem; min-width: 28px; min-height: 40px; }
 .score-step:disabled { opacity: .25; cursor: default; }
