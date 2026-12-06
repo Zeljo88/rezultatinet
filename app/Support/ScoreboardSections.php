@@ -9,7 +9,7 @@ final class ScoreboardSections
 {
     // Only public league markup is reusable. Never cache a component or visitor state.
     // Bump when changing the section template so already-open tabs get fresh markup.
-    private const PREFIX = 'scoreboard:sections:v2:';
+    private const PREFIX = 'scoreboard:sections:v3:';
 
     public static function prepare(string $sport, string $day, array $groups, ?string $previous): array
     {
@@ -72,14 +72,18 @@ final class ScoreboardSections
                     'selectedDate', 'leagueName', 'group', 'version', 'sections', 'compactRows'
                 ))->render();
                 if ($key !== null) {
-                    $fresh[$key] = $fragment;
+                    $rows = $group['fixtures'] ?? $group;
+                    $ttl = in_array('uzivo', array_column($rows, 'filter_key'), true) ? 180 : 900;
+                    $fresh[$ttl][$key] = $fragment;
                 }
             }
             $html .= $fragment;
         }
-        if ($fresh) {
+        foreach ($fresh as $ttl => $fragments) {
             try {
-                Cache::putMany($fresh, 180);
+                // Quiet leagues can be reused between less frequent direct visits.
+                // Every request still verifies the complete fresh fingerprint.
+                Cache::putMany($fragments, $ttl);
             } catch (\Throwable $error) {
                 report($error);
             }

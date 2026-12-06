@@ -44,7 +44,17 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Rezultati">
-    <script>if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script>
+    {{-- Installation fetches the offline homepage. Let the first board load first. --}}
+    <script>
+        if ('serviceWorker' in navigator) {
+            const registerWorker = () => navigator.serviceWorker.register('/sw.js');
+            @if(request()->is('/', 'jucer', 'sutra', 'nogomet'))
+                window.addEventListener('load', registerWorker, { once: true });
+            @else
+                registerWorker();
+            @endif
+        }
+    </script>
 
     {{-- Instrument Sans from Google Fonts with font-display: swap --}}
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700;800;900&display=swap" media="print" onload="this.media='all'">
@@ -102,7 +112,6 @@
     <!-- RSS Auto-discovery -->
     <link rel="alternate" type="application/rss+xml" title="rezultati.net RSS Feed" href="{{ url('/feed') }}">
     {{-- OneSignal Web Push --}}
-    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
     <script>
         window.OneSignalDeferred = window.OneSignalDeferred || [];
         OneSignalDeferred.push(async function(OneSignal) {
@@ -133,6 +142,8 @@
             });
         });
     </script>
+    {{-- Queue initialization first. A slow push SDK must not delay board startup. --}}
+    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" {{ request()->is('/', 'jucer', 'sutra', 'nogomet') ? 'async' : 'defer' }}></script>
 </head>
 <body class="bg-[#0f0f0f] text-white font-sans min-h-full overflow-x-hidden">
 

@@ -11,6 +11,23 @@ function element(parent, tag, className, text) {
     return node;
 }
 
+function addCrest(team, name, logo) {
+    const crest = document.createElement('span');
+    crest.className = 'score-crest';
+    crest.setAttribute('aria-hidden', 'true');
+    element(crest, 'small', null, (Array.from(name)[0] ?? '').toUpperCase());
+    if (logo) {
+        const image = element(crest, 'img');
+        image.alt = '';
+        image.loading = 'lazy';
+        // Attribute handlers survive the inert copies used when returning to a day.
+        image.setAttribute('onload', 'this.previousElementSibling.hidden = true');
+        image.setAttribute('onerror', 'this.hidden = true');
+        image.src = logo;
+    }
+    team.prepend(crest);
+}
+
 // Mirror the full server row using DOM properties, never HTML from team data.
 // Keep the original match anchor intact for keyboard focus and canonical URLs.
 function showRow(row, [id, clock, notice, home, away], saved) {
@@ -27,18 +44,7 @@ function showRow(row, [id, clock, notice, home, away], saved) {
     const teams = element(parts, 'div', 'score-teams');
     for (const [name, slug, logo] of [home, away]) {
         const team = element(teams, 'div', 'score-team');
-        const crest = element(team, 'span', 'score-crest');
-        crest.setAttribute('aria-hidden', 'true');
-        element(crest, 'small', null, (Array.from(name)[0] ?? '').toUpperCase());
-        if (logo) {
-            const image = element(crest, 'img');
-            image.alt = '';
-            image.loading = 'lazy';
-            // Attribute handlers survive the inert copies used when returning to a day.
-            image.setAttribute('onload', 'this.previousElementSibling.hidden = true');
-            image.setAttribute('onerror', 'this.hidden = true');
-            image.src = logo;
-        }
+        addCrest(team, name, logo);
         const label = element(team, slug ? 'a' : 'span', null, name);
         if (slug) label.setAttribute('href', '/tim/' + slug);
     }
@@ -49,6 +55,13 @@ function showRow(row, [id, clock, notice, home, away], saved) {
 export const scoreDays = {
     expand(league, filter, saved) {
         if (filter === 'favoriti' && !saved.size) return;
+        for (const team of league.querySelectorAll('[data-crest]')) {
+            const row = team.closest('.score-match');
+            if (filter === 'favoriti' ? !saved.has(Number(row.querySelector('.score-star').dataset.match))
+                : filter !== 'sve' && filter !== row.dataset.status) continue;
+            addCrest(team, team.lastElementChild.textContent, team.dataset.crest);
+            delete team.dataset.crest;
+        }
         for (const row of league.querySelectorAll('[data-details]')) {
             if (filter !== 'sve' && filter !== 'favoriti' && filter !== row.dataset.status) continue;
             const details = JSON.parse(row.dataset.details);
