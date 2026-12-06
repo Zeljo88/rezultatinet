@@ -2,6 +2,7 @@
 namespace App\Livewire;
 
 use App\Models\Fixture;
+use App\Models\League;
 use App\Models\BasketballGame;
 use App\Models\TennisMatch;
 use Carbon\Carbon;
@@ -10,6 +11,7 @@ use App\Support\MatchRoute;
 use App\Support\ScoreboardSections;
 use App\Support\LeagueRoute;
 use App\Support\FootballFixtureStatus;
+use App\Support\ReviewedFixtures;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -18,6 +20,7 @@ class LiveScores extends Component
     // Request-local only. Public rows exceed the Livewire upload limit on busy days.
     protected ?array $fixtures = null;
     private ?string $previousSections = null;
+    private bool $compactRows = false;
     public array $counts = [];
     public string $tab = 'today';
     public string $sport = 'football';
@@ -103,10 +106,11 @@ class LiveScores extends Component
         $this->loadFixtures();
     }
 
-    public function setDate(string $date, ?string $previousSections = null): void
+    public function setDate(string $date, ?string $previousSections = null, bool $compactRows = false): void
     {
         if ($this->selectableDate($date)) {
             $this->previousSections = $previousSections;
+            $this->compactRows = $compactRows && $this->sport === 'football';
             $this->selectedDate = $date;
             $this->loadFixtures();
         }
@@ -124,9 +128,21 @@ class LiveScores extends Component
     protected function baseQuery(): \Illuminate\Database\Eloquent\Builder
     {
         $day = $this->selectedDay();
-        return Fixture::with(['homeTeam', 'awayTeam', 'score', 'league'])
+        // fixture_scores.fixture_id is unique. Left joins retain scheduled
+        // matches with no score row and the existing missing-team fallback.
+        return Fixture::query()
             ->join('leagues', 'fixtures.league_id', '=', 'leagues.id')
-            ->select('fixtures.*')
+            ->leftJoin('teams as home', 'home.id', '=', 'fixtures.home_team_id')
+            ->leftJoin('teams as away', 'away.id', '=', 'fixtures.away_team_id')
+            ->leftJoin('fixture_scores as score', 'score.fixture_id', '=', 'fixtures.id')
+            ->select([
+                'fixtures.id', 'fixtures.league_id', 'fixtures.home_team_id', 'fixtures.away_team_id',
+                'fixtures.kick_off', 'fixtures.status_short', 'fixtures.status_long', 'fixtures.elapsed_minute',
+                'leagues.api_league_id', 'leagues.country', 'leagues.name as league_name', 'leagues.logo_url as league_logo',
+                'home.name as home_team_name', 'home.slug as home_team_slug', 'home.logo_url as home_team_logo',
+                'away.name as away_team_name', 'away.slug as away_team_slug', 'away.logo_url as away_team_logo',
+                'score.goals_home', 'score.goals_away', 'score.home_fulltime', 'score.away_fulltime',
+            ])
             ->where(fn ($q) => MatchTime::onDay($q, 'fixtures.kick_off', $day))
             ->orderByRaw('CASE leagues.api_league_id ' . collect($this->priorityLeagues)->map(fn ($id, $index) => 'WHEN ' . (int) $id . ' THEN ' . ($index + 1))->implode(' ') . ' ELSE 999 END ASC')
             // Simultaneous games need stable order across reads and live updates.
@@ -168,60 +184,69 @@ class LiveScores extends Component
 
     private function loadFootballFixtures(): void
     {
-        $query = $this->baseQuery();
+        $now = now();
 
         $liveStatuses = ['1H','2H','ET','BT','P','LIVE','HT'];
         $ftStatuses   = FootballFixtureStatus::COMPLETED;
 
         $grouped = [];
-        $fixtures = $query->get();
-        $paths = MatchRoute::pathsFor($fixtures);
+        $fixtures = $this->baseQuery()->toBase()->get();
+        foreach ($fixtures as $fixture) {
+            $fixture->kick_off = \Illuminate\Support\Carbon::parse($fixture->kick_off, 'UTC');
+        }
+        $paths = MatchRoute::scoreboardPaths($fixtures);
+        $leagueSlugs = [];
         foreach ($fixtures as $fixture) {
             $isLiveOrHT = in_array($fixture->status_short, $liveStatuses);
             $isFT       = in_array($fixture->status_short, $ftStatuses);
 
             if ($isLiveOrHT) {
-                $scoreHome = $fixture->score?->goals_home ?? $fixture->score?->home_fulltime;
-                $scoreAway = $fixture->score?->goals_away ?? $fixture->score?->away_fulltime;
+                $scoreHome = $fixture->goals_home ?? $fixture->home_fulltime;
+                $scoreAway = $fixture->goals_away ?? $fixture->away_fulltime;
             } elseif ($isFT) {
-                $scoreHome = $fixture->score?->home_fulltime ?? $fixture->score?->goals_home;
-                $scoreAway = $fixture->score?->away_fulltime ?? $fixture->score?->goals_away;
+                $scoreHome = $fixture->home_fulltime ?? $fixture->goals_home;
+                $scoreAway = $fixture->away_fulltime ?? $fixture->goals_away;
             } else {
                 $scoreHome = null;
                 $scoreAway = null;
             }
 
-            $country    = $fixture->league?->country ?? '';
-            $leagueName = ($country ? $country . ' — ' : '') . ($fixture->league?->name ?? 'Ostale lige');
-            $leagueApiId = $fixture->league?->api_league_id;
+            $country    = $fixture->country ?? '';
+            $leagueName = ($country ? $country . ' — ' : '') . ($fixture->league_name ?? 'Ostale lige');
+            $leagueApiId = $fixture->api_league_id;
+            if (!array_key_exists($fixture->league_id, $leagueSlugs)) {
+                $leagueSlugs[$fixture->league_id] = LeagueRoute::slugFor(new League([
+                    'api_league_id' => $leagueApiId, 'country' => $fixture->country,
+                ]));
+            }
 
             $grouped[$leagueName][] = [
                 'id'             => $fixture->id,
                 'match_url'      => $paths->get($fixture->id),
                 'league_api_id'  => $leagueApiId,
-                'league_slug'    => LeagueRoute::slugFor($fixture->league),
+                'league_slug'    => $leagueSlugs[$fixture->league_id],
                 'filter_key'     => match (true) {
                     $isLiveOrHT => 'uzivo',
                     $isFT => 'zavrseno',
                     in_array($fixture->status_short, FootballFixtureStatus::PENDING, true)
-                        && !FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, now()) => 'zakazano',
+                        && !FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, $now) => 'zakazano',
                     default => 'ostalo',
                 },
                 'status_short'   => $fixture->status_short,
-                'date_only'      => \App\Support\ReviewedFixtures::dateOnly($fixture),
+                'date_only'      => $fixture->status_short === 'TBD' && $fixture->status_long === ReviewedFixtures::DATE_ONLY,
                 'elapsed_minute' => $fixture->elapsed_minute,
                 'kick_off'       => $fixture->kick_off,
-                'home_team_name' => $fixture->homeTeam?->name ?? 'N/A',
-                'away_team_name' => $fixture->awayTeam?->name ?? 'N/A',
+                'home_team_name' => $fixture->home_team_name ?? 'N/A',
+                'away_team_name' => $fixture->away_team_name ?? 'N/A',
                 'home_team_id'   => $fixture->home_team_id,
                 'away_team_id'   => $fixture->away_team_id,
-                'home_team_slug' => $fixture->homeTeam?->slug,
-                'away_team_slug' => $fixture->awayTeam?->slug,
+                'home_team_slug' => $fixture->home_team_slug,
+                'away_team_slug' => $fixture->away_team_slug,
                 'score_home'     => $scoreHome,
                 'score_away'     => $scoreAway,
-                'home_team_logo' => $fixture->homeTeam?->logo_url,
-                'away_team_logo' => $fixture->awayTeam?->logo_url,
-                'league_logo'    => $fixture->league?->logo_url,
+                'home_team_logo' => $fixture->home_team_logo,
+                'away_team_logo' => $fixture->away_team_logo,
+                'league_logo'    => $fixture->league_logo,
             ];
         }
 
@@ -421,6 +446,7 @@ class LiveScores extends Component
 
         return view('livewire.live-scores', [
             'fixtures' => $this->fixtures,
+            'compactRows' => $this->compactRows,
             'sections' => ScoreboardSections::prepare($this->sport, $this->selectedDay(), $this->fixtures, $this->previousSections),
             'prevDate' => $this->getPrevDate(),
             'nextDate' => $this->getNextDate(),

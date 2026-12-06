@@ -32,7 +32,7 @@
             const hadFocus = document.activeElement === control;
             this.pendingDay = date;
             try {
-                await this.$wire.$call('setDate', date, window.scoreDays?.token(this.$root, date) ?? null);
+                await this.$wire.$call('setDate', date, window.scoreDays?.token(this.$root, date) ?? null, !!window.scoreDays?.expand);
                 if (this.$wire.selectedDate !== date) this.dayError = 'Taj datum više nije dostupan. Odaberite drugi dan.';
             } catch {
                 this.dayError = 'Utakmice se nisu učitale. Pokušajte ponovno.';
@@ -61,19 +61,22 @@
             const key = button.closest('.score-league').getAttribute('wire:key');
             const open = button.getAttribute('aria-expanded') !== 'true';
             this.expanded[key] = open;
+            if (open) window.scoreDays?.expand(button.closest('.score-league'), 'sve', new Set(this.favorites));
             button.setAttribute('aria-expanded', String(open));
         },
         syncBoard() {
             const board = this.$root;
             board.dataset.view = this.activeFilter;
             const filtered = this.activeFilter !== 'sve';
+            const saved = new Set(this.favorites);
             for (const button of board.querySelectorAll('.score-league-toggle')) {
-                const key = button.closest('.score-league').getAttribute('wire:key');
+                const league = button.closest('.score-league');
+                const key = league.getAttribute('wire:key');
                 const open = filtered || (this.expanded[key] ?? button.dataset.open === '1');
+                if (open) window.scoreDays?.expand(league, this.activeFilter, saved);
                 if (button.disabled !== filtered) button.disabled = filtered;
                 if (button.getAttribute('aria-expanded') !== String(open)) button.setAttribute('aria-expanded', String(open));
             }
-            const saved = new Set(this.favorites);
             const selector = saved.size ? '.score-star' : '.score-star[aria-pressed=true]';
             for (const button of board.querySelectorAll(selector)) {
                 const pressed = String(saved.has(Number(button.dataset.match)));
@@ -101,9 +104,11 @@
             syncBoard();
             const match = focusedMatch; focusedMatch = null;
             $nextTick(() => {
-                if (match?.node.isConnected &amp;&amp; match.node.getAttribute('href') === match.href
-                    &amp;&amp; match.node.getClientRects().length &amp;&amp; document.activeElement === document.body)
-                    match.node.focus({ preventScroll: true });
+                if (!match || document.activeElement !== document.body) return;
+                const target = match.node.isConnected ? match.node
+                    : Array.from($root.querySelectorAll('.match-row-link')).find(a => a.getAttribute('href') === match.href);
+                if (target?.getAttribute('href') === match.href &amp;&amp; target.getClientRects().length)
+                    target.focus({ preventScroll: true });
             });
         });
     ">
@@ -177,14 +182,7 @@
             Nema omiljenih utakmica za ovaj dan. Označite utakmicu zvjezdicom.
         </p>
 
-        @foreach($fixtures as $leagueName => $group)
-            @php $version = $sections['versions'][$leagueName] ?? null; @endphp
-            @if($version && ($sections['known'][$leagueName] ?? null) === $version)
-                <span hidden data-reuse-section="{{ $version }}"></span>
-            @else
-                @include('livewire.partials.score-league')
-            @endif
-        @endforeach
+        {{ \App\Support\ScoreboardSections::render($selectedDate, $fixtures, $sections ?? null, $compactRows ?? false) }}
     @endif
     </div>
 </div>

@@ -59,37 +59,54 @@
                     default => '',
                 };
                 $id = (int) $fixture['id'];
+                $homeScore = $live || $finished ? ($fixture['score_home'] ?? '–') : '–';
+                $awayScore = $live || $finished ? ($fixture['score_away'] ?? '–') : '–';
+                $url = $fixture['match_url'] ?? '/utakmica/'.$id;
+                $label = $fixture['home_team_name'].' — '.$fixture['away_team_name'];
+
+                // Only an enhanced day switch opts in. Keep every match link and score.
+                // The browser builds controls and crests when the row becomes visible.
+                if (($compactRows ?? false) && $type === 'football') {
+                    $details = [$id, $clock, $notice];
+                    foreach (['home', 'away'] as $side) {
+                        $details[] = [$fixture[$side.'_team_name'], $fixture[$side.'_team_slug'] ?? null, $fixture[$side.'_team_logo'] ?? null];
+                    }
+                    $packed = json_encode($details, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                } else {
+                    $packed = null;
+                }
             @endphp
-{{-- Keep repeated markup compact. Team names and labels retain their original spacing. --}}
-<div class="score-match" wire:key="match-row-{{ $type === 'football' ? '' : $type.'-' }}{{ $id }}" data-status="{{ $category }}">
-<button type="button" class="score-star" data-match="{{ $id }}" aria-pressed="false" aria-label="Favorit: {{ $fixture['home_team_name'] }} — {{ $fixture['away_team_name'] }}"></button>
-<div class="score-clock">@if($live)<i class="score-live-dot" aria-hidden="true"></i>@endif<span>{{ $clock }}</span>@if($notice)<small>{{ $notice }}</small>@endif</div>
+<div class="score-match" wire:key="match-row-{{ $type === 'football' ? '' : $type.'-' }}{{ $id }}" data-status="{{ $category }}"<?php if ($packed !== null): ?> data-details='{!! $packed !!}'<?php endif; ?>>
+<?php if ($packed === null): ?>
+<button type="button" class="score-star" data-match="{{ $id }}" aria-pressed="false" aria-label="Favorit: {{ $label }}"></button>
+<div class="score-clock"><?php if ($live): ?><i class="score-live-dot" aria-hidden="true"></i><?php endif; ?><span>{{ $clock }}</span><?php if ($notice): ?><small>{{ $notice }}</small><?php endif; ?></div>
 <div class="score-teams">
-@foreach(['home', 'away'] as $side)
+<?php foreach (['home', 'away'] as $side): ?>
 <div class="score-team"><span class="score-crest" aria-hidden="true"><small>{{ mb_strtoupper(mb_substr($fixture[$side.'_team_name'], 0, 1)) }}</small>
-@if($logo = $fixture[$side.'_team_logo'] ?? null)
+<?php if ($logo = $fixture[$side.'_team_logo'] ?? null): ?>
 <img src="{{ $logo }}" alt="" loading="lazy" onload="this.previousElementSibling.hidden = true" onerror="this.hidden = true">
-@endif
+<?php endif; ?>
 </span>
-@if($type === 'football' && !empty($fixture[$side.'_team_slug']))
+<?php if ($type === 'football' && !empty($fixture[$side.'_team_slug'])): ?>
 <a href="/tim/{{ $fixture[$side.'_team_slug'] }}">{{ $fixture[$side.'_team_name'] }}</a>
-@else
+<?php else: ?>
 <span>{{ $fixture[$side.'_team_name'] }}</span>
-@endif
+<?php endif; ?>
 </div>
-@endforeach
+<?php endforeach; ?>
 </div>
-@if($type === 'football')
-<a class="match-row-link score-values" aria-label="{{ $fixture['home_team_name'] }} — {{ $fixture['away_team_name'] }}" href="{{ $fixture['match_url'] ?? '/utakmica/'.$id }}">
-@else
+<?php endif; ?>
+<?php if ($type === 'football'): ?>
+<a class="match-row-link score-values" aria-label="{{ $label }}" href="{{ $url }}">
+<?php else: ?>
 <div class="score-values">
-@endif
-@if($type === 'tennis' && !empty($fixture['score_sets']))
+<?php endif; ?>
+<?php if ($type === 'tennis' && !empty($fixture['score_sets'])): ?>
 <b>{{ $fixture['score_sets'] }}</b>
-@else
-<b>{{ $live || $finished ? ($fixture['score_home'] ?? '–') : '–' }}</b><b>{{ $live || $finished ? ($fixture['score_away'] ?? '–') : '–' }}</b>
-@endif
-@if($type === 'football')</a>@else</div>@endif
+<?php else: ?>
+<b>{{ $homeScore }}</b><b>{{ $awayScore }}</b>
+<?php endif; ?>
+<?php if ($type === 'football'): ?></a><?php else: ?></div><?php endif; ?>
 </div>
         @endforeach
     </div>

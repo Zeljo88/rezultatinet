@@ -59,9 +59,16 @@ final class MatchRoute
 
     public static function slugFor(Fixture $fixture): ?string
     {
-        $homeSlug = self::teamSlug($fixture->homeTeam);
-        $awaySlug = self::teamSlug($fixture->awayTeam);
-        $date = $fixture->kick_off?->format('d-m-Y');
+        return self::buildSlug(
+            self::teamSlug($fixture->homeTeam?->slug, $fixture->homeTeam?->name),
+            self::teamSlug($fixture->awayTeam?->slug, $fixture->awayTeam?->name),
+            $fixture->kick_off,
+        );
+    }
+
+    private static function buildSlug(?string $homeSlug, ?string $awaySlug, ?\DateTimeInterface $kickoff): ?string
+    {
+        $date = $kickoff?->format('d-m-Y');
 
         if (!$homeSlug || !$awaySlug || !$date) {
             return null;
@@ -100,11 +107,31 @@ final class MatchRoute
     /** @return Collection<int, string> Verified descriptive slugs keyed by fixture ID. */
     public static function canonicalSlugs(Collection $fixtures): Collection
     {
+        return self::verifiedSlugs($fixtures, self::slugFor(...));
+    }
+
+    /** The day query already has both teams. Reuse exactly the same collision
+     * and alias checks without constructing a model graph for every match.
+     * @return Collection<int,string>
+     */
+    public static function scoreboardPaths(Collection $fixtures): Collection
+    {
+        $slugs = self::verifiedSlugs($fixtures, static fn ($f) => self::buildSlug(
+            self::teamSlug($f->home_team_slug, $f->home_team_name),
+            self::teamSlug($f->away_team_slug, $f->away_team_name),
+            $f->kick_off,
+        ), true);
+
+        return $fixtures->mapWithKeys(fn ($f) => [$f->id => '/utakmica/'.$slugs->get($f->id, $f->id)]);
+    }
+
+    private static function verifiedSlugs(Collection $fixtures, callable $candidate, bool $singleDay = false): Collection
+    {
         $slugs = collect();
         $parts = [];
         $candidates = [];
         foreach ($fixtures as $fixture) {
-            $slug = self::slugFor($fixture);
+            $slug = $candidate($fixture);
             $pair = $slug === null ? null : self::parse($slug);
             if ($pair !== null) {
                 $parts[$fixture->id] = $pair;
@@ -124,8 +151,8 @@ final class MatchRoute
         $teams = self::teamMatches($keys, 'slug');
         $teams += self::teamMatches(array_diff($keys, array_keys($teams)), self::LEGACY_TEAM_LOOKUP_SQL);
 
-        // Check the entire database, including fixtures outside the caller's date or league filter.
-        $duplicates = DB::table('fixtures as f')
+        // Include fixtures outside the caller's date or league filter.
+        $duplicates = $singleDay ? self::dayDuplicates($fixtures) : DB::table('fixtures as f')
             ->whereIntegerInRaw('f.id', $slugs->keys())
             ->whereExists(function ($query) {
                 $query->selectRaw('1')->from('fixtures as other')
@@ -150,6 +177,24 @@ final class MatchRoute
         }
 
         return $slugs;
+    }
+
+    /** A Zagreb day spans parts of two UTC dates. Check both UTC dates in
+     * full, using the kickoff index instead of a correlated lookup per match.
+     */
+    private static function dayDuplicates(Collection $fixtures): Collection
+    {
+        $dates = $fixtures->pluck('kick_off');
+        $duplicates = DB::table('fixtures')
+            ->where('kick_off', '>=', $dates->min()->copy()->startOfDay())
+            ->where('kick_off', '<', $dates->max()->copy()->startOfDay()->addDay())
+            ->selectRaw('home_team_id, away_team_id, DATE(kick_off) AS utc_day')
+            ->groupBy('home_team_id', 'away_team_id', DB::raw('DATE(kick_off)'))
+            ->havingRaw('COUNT(*) > 1')->get()
+            ->keyBy(fn ($row) => $row->home_team_id.':'.$row->away_team_id.':'.$row->utc_day);
+
+        return $fixtures->filter(fn ($f) => $duplicates->has($f->home_team_id.':'.$f->away_team_id.':'.$f->kick_off->format('Y-m-d')))
+            ->keyBy('id');
     }
 
     /** Match keys using the same database collation as the route. A null ID denotes ambiguity. */
@@ -223,14 +268,8 @@ final class MatchRoute
         ];
     }
 
-    private static function teamSlug(?Team $team): ?string
+    private static function teamSlug(?string $slug, ?string $name): ?string
     {
-        if (!$team) {
-            return null;
-        }
-
-        return filled($team->slug)
-            ? $team->slug
-            : (Str::slug($team->name ?? '') ?: null);
+        return filled($slug) ? $slug : (Str::slug($name ?? '') ?: null);
     }
 }
