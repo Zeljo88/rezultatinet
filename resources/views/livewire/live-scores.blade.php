@@ -21,11 +21,34 @@
 <div data-live-scores class="scoreboard"
     x-data="{
         activeFilter: 'sve', favorites: [], pageTitle: document.title,
+        pendingDay: '', dayError: '',
         init() {
             try {
                 const saved = JSON.parse(localStorage.getItem('rezultati:favoriti:{{ $sport }}') || '[]');
                 if (Array.isArray(saved)) this.favorites = saved.filter(Number.isInteger);
             } catch {}
+        },
+        async switchDay(date, control) {
+            if (this.pendingDay) return;
+            this.dayError = '';
+            if (date === this.$wire.selectedDate) return;
+            const hadFocus = document.activeElement === control;
+            this.pendingDay = date;
+            try {
+                await this.$wire.$call('setDate', date);
+                if (this.$wire.selectedDate !== date) this.dayError = 'Taj datum više nije dostupan. Odaberite drugi dan.';
+            } catch {
+                this.dayError = 'Utakmice se nisu učitale. Pokušajte ponovno.';
+            } finally {
+                this.pendingDay = '';
+                this.$nextTick(() => {
+                    this.$refs.calendar.value = this.$wire.selectedDate;
+                    if (!hadFocus || document.activeElement !== document.body) return;
+                    const target = control.isConnected &amp;&amp; !control.disabled
+                        ? control : this.$refs.days.querySelector('.score-day[aria-pressed=true]');
+                    target?.focus({ preventScroll: true });
+                });
+            }
         },
         toggleFavorite(id) {
             this.favorites = this.favorites.includes(id) ? this.favorites.filter(item => item !== id) : [...this.favorites, id];
@@ -72,22 +95,25 @@
                 <span aria-hidden="true">☆</span> Favoriti
             </button>
         </div>
-        <div class="score-days" role="group" aria-label="Odabir dana">
+        <div class="score-days" role="group" aria-label="Odabir dana" x-ref="days" :aria-busy="!!pendingDay">
             <button type="button" class="score-step" aria-label="Prethodni dan"
-                    wire:click="setDate('{{ $prevDate }}')" @disabled($day->lte($first))>‹</button>
+                    data-step="{{ $prevDate }}" :aria-disabled="!!pendingDay || $el.disabled"
+                    @click="switchDay($el.dataset.step, $el)" @disabled($day->lte($first))>‹</button>
             @for($i = 0; $i < 5; $i++)
                 @php $d = $stripStart->addDays($i); @endphp
                 <button type="button" class="score-day" wire:key="day-{{ $d->toDateString() }}"
-                        wire:click="setDate('{{ $d->toDateString() }}')" data-day="{{ $d->toDateString() }}"
+                        @click="switchDay($el.dataset.day, $el)" data-day="{{ $d->toDateString() }}" :aria-disabled="!!pendingDay"
                         aria-pressed="{{ $d->toDateString() === $selectedDate ? 'true' : 'false' }}">
                     <strong>{{ $dayName($d) }}</strong><small>{{ $d->format('d.m.') }}</small>
                 </button>
             @endfor
             <button type="button" class="score-step" aria-label="Sljedeći dan"
-                    wire:click="setDate('{{ $nextDate }}')" @disabled($day->gte($last))>›</button>
+                    data-step="{{ $nextDate }}" :aria-disabled="!!pendingDay || $el.disabled"
+                    @click="switchDay($el.dataset.step, $el)" @disabled($day->gte($last))>›</button>
             <label class="score-calendar" title="Kalendar">
                 <span class="score-calendar-icon" aria-hidden="true"></span><span class="score-calendar-text">Kalendar</span>
-                <select aria-label="Kalendar utakmica" wire:change="setDate($event.target.value)">
+                <select aria-label="Kalendar utakmica" x-ref="calendar" :disabled="!!pendingDay"
+                        @change="switchDay($el.value, $el)">
                     @for($i = 0; $i <= $first->diffInDays($last); $i++)
                         @php $d = $first->addDays($i); @endphp
                         <option value="{{ $d->toDateString() }}" @selected($d->toDateString() === $selectedDate)>{{ $dayName($d) }} · {{ $d->format('d.m.Y.') }}</option>
@@ -95,7 +121,12 @@
                 </select>
             </label>
         </div>
-        <span class="sr-only" aria-live="polite">{{ $day->locale('bs')->translatedFormat('j. F Y.') }}</span>
+        <div role="status" aria-live="polite" aria-atomic="true">
+            <span class="sr-only" x-show="!pendingDay">{{ $day->locale('bs')->translatedFormat('j. F Y.') }}</span>
+            <p wire:ignore class="score-day-message" x-cloak x-show="pendingDay"
+               x-text="pendingDay ? 'Učitavanje utakmica za ' + pendingDay.split('-').reverse().join('.') + '. …' : ''"></p>
+            <p wire:ignore class="score-day-message score-day-error" x-cloak x-show="dayError" x-text="dayError"></p>
+        </div>
     </div>
 
     @if(empty($fixtures))

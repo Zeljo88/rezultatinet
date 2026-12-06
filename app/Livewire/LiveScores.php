@@ -14,7 +14,8 @@ use Livewire\Component;
 
 class LiveScores extends Component
 {
-    public array $fixtures = [];
+    // Request-local only. Public rows exceed the Livewire upload limit on busy days.
+    protected ?array $fixtures = null;
     public array $counts = [];
     public string $tab = 'today';
     public string $sport = 'football';
@@ -132,64 +133,37 @@ class LiveScores extends Component
 
     public function getCounts(): array
     {
-        if ($this->sport === 'basketball') {
-            return $this->getBasketballCounts();
-        }
-        if ($this->sport === 'tennis') {
-            return $this->getTennisCounts();
-        }
+        $this->loadFixtures();
 
-        $base = $this->baseQuery();
-        return [
-            'all'      => (clone $base)->count(),
-            'live'     => (clone $base)->whereIn('fixtures.status_short', ['1H','2H','HT','ET','BT','P','LIVE'])->count(),
-            'upcoming' => (clone $base)->whereIn('fixtures.status_short', FootballFixtureStatus::PENDING)->where('fixtures.kick_off', '>=', now('UTC')->subDay())->count(),
-            'finished' => (clone $base)->whereIn('fixtures.status_short', FootballFixtureStatus::COMPLETED)->count(),
-        ];
+        return $this->counts;
     }
 
-    protected function getBasketballCounts(): array
-    {
-        $day = $this->selectedDay();
-        $liveStatuses = ['Q1','Q2','Q3','Q4','HT','OT','LIVE','BP','BT'];
-        $base = BasketballGame::query()->where(fn ($q) => MatchTime::onDay($q, 'game_date', $day));
-        return [
-            'all'      => (clone $base)->count(),
-            'live'     => (clone $base)->whereIn('status_short', $liveStatuses)->count(),
-            'upcoming' => (clone $base)->where('status_short', 'NS')->count(),
-            'finished' => (clone $base)->whereIn('status_short', ['FT','AOT'])->count(),
-        ];
-    }
-
-    protected function getTennisCounts(): array
-    {
-        $day = $this->selectedDay();
-        $liveStatuses = ['In Play','1st Set','2nd Set','3rd Set','4th Set','5th Set','Break Time'];
-        $base = TennisMatch::query()->where(fn ($q) => MatchTime::onDay($q, 'match_date', $day));
-        return [
-            'all'      => (clone $base)->count(),
-            'live'     => (clone $base)->whereIn('status', $liveStatuses)->count(),
-            'upcoming' => (clone $base)->whereIn('status', ['Not Started','NS'])->count(),
-            'finished' => (clone $base)->whereIn('status', ['Finished','Retired','Walkover','Default','FT'])->count(),
-        ];
-    }
-
-    // ─── Main fixture loader ─────────────────────────────────────────────────
-
+    // The live feed also calls this action. Only the small totals belong in
+    // Livewire's snapshot. Derive them from exactly the rows shown by each filter.
     public function loadFixtures(): void
     {
         $this->selectedDay();
-        if ($this->sport === 'basketball') {
-            $this->loadBasketballGames();
-            $this->counts = $this->getCounts();
-            return;
-        }
-        if ($this->sport === 'tennis') {
-            $this->loadTennisMatches();
-            $this->counts = $this->getCounts();
-            return;
-        }
+        match ($this->sport) {
+            'basketball' => $this->loadBasketballGames(),
+            'tennis' => $this->loadTennisMatches(),
+            default => $this->loadFootballFixtures(),
+        };
 
+        $counts = ['all' => 0, 'live' => 0, 'upcoming' => 0, 'finished' => 0];
+        $filters = ['uzivo' => 'live', 'zakazano' => 'upcoming', 'zavrseno' => 'finished'];
+        foreach ($this->fixtures as $group) {
+            foreach ($group['fixtures'] ?? $group as $row) {
+                $counts['all']++;
+                if (isset($filters[$row['filter_key']])) {
+                    $counts[$filters[$row['filter_key']]]++;
+                }
+            }
+        }
+        $this->counts = $counts;
+    }
+
+    private function loadFootballFixtures(): void
+    {
         $query = $this->baseQuery();
 
         $liveStatuses = ['1H','2H','ET','BT','P','LIVE','HT'];
@@ -354,8 +328,6 @@ class LiveScores extends Component
                 ];
             }
         }
-
-        $this->counts = $this->getCounts();
     }
 
     protected function loadBasketballGames(): void
@@ -438,7 +410,13 @@ class LiveScores extends Component
 
     public function render()
     {
+        // A plain refresh or unrelated action also starts without hydrated rows.
+        if ($this->fixtures === null) {
+            $this->loadFixtures();
+        }
+
         return view('livewire.live-scores', [
+            'fixtures' => $this->fixtures,
             'prevDate' => $this->getPrevDate(),
             'nextDate' => $this->getNextDate(),
             'counts'   => $this->counts,
