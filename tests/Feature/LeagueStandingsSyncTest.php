@@ -253,11 +253,14 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         foreach (['/liga/snl', '/liga/snl/raspored'] as $path) {
             $this->get($path)->assertOk()->assertSee('Zaostala utakmica 6. kola')->assertSee('18. kolo');
         }
+        $this->get('/liga/snl/raspored')->assertSee('?kolo=6')->assertDontSee('klub-1-vs-klub-2-08-01-2027');
+        $this->get('/liga/snl/raspored?kolo=6')->assertOk()->assertSee('klub-1-vs-klub-2-08-01-2027');
         $this->travelTo(Carbon::parse('2027-01-08 19:00 UTC'));
         DB::table('fixtures')->where('id', $rescheduled)->update(['status_short' => 'FT']);
         DB::table('fixture_scores')->insert(['fixture_id' => $rescheduled, 'home_fulltime' => 0, 'away_fulltime' => 0]);
         $this->get('/liga/snl/raspored')->assertOk()->assertDontSee('Zaostala utakmica 6. kola')->assertSee('18. kolo')
-            ->assertSee('klub-1-vs-klub-2-08-01-2027');
+            ->assertDontSee('klub-1-vs-klub-2-08-01-2027');
+        $this->get('/liga/snl/raspored?prikaz=rezultati&kolo=6')->assertOk()->assertSee('klub-1-vs-klub-2-08-01-2027');
         $this->artisan('sync:standings --league=373')->assertFailed();
         $this->artisan('sync:standings --league=373')->assertSuccessful();
         $this->assertDatabaseHas('standings', ['league_id' => 6, 'season' => 2026, 'team_id' => 1, 'played' => 2, 'points' => 4]);
@@ -335,7 +338,8 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         $this->travelTo(Carbon::parse('2027-01-08 18:00 UTC'));
         DB::table('fixtures')->where('id', $game)->update(['status_short' => 'FT']);
         DB::table('fixture_scores')->insert(['fixture_id' => $game, 'home_fulltime' => 0, 'away_fulltime' => 0]);
-        $this->get('/liga/superliga-srbija/raspored')->assertOk()->assertSee('19. kolo')->assertSee('klub-1-vs-klub-8-08-01-2027');
+        $this->get('/liga/superliga-srbija/raspored')->assertOk()->assertSee('19. kolo')->assertDontSee('klub-1-vs-klub-8-08-01-2027');
+        $this->get('/liga/superliga-srbija/raspored?prikaz=rezultati&kolo=18')->assertOk()->assertSee('klub-1-vs-klub-8-08-01-2027');
         $this->artisan('sync:standings --league=286')->assertFailed();
         $this->artisan('sync:standings --league=286')->assertSuccessful();
         $this->assertDatabaseHas('standings', ['league_id' => 8, 'season' => 2026, 'team_id' => 8, 'points' => 1, 'played' => 2]);

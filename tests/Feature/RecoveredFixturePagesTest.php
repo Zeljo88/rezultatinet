@@ -93,12 +93,19 @@ class RecoveredFixturePagesTest extends IsolatedSchemaTestCase
             $doc = new \DOMDocument();
             $doc->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
             $xpath = new \DOMXPath($doc);
-            $groups = '//details[@data-schedule-round]';
-            $this->assertCount($rounds, $xpath->query($groups));
-            $this->assertCount(1, $xpath->query($groups.'[@open]'));
+            $choices = $xpath->query('//nav[@class="result-rounds"]//details//a');
+            $this->assertCount($rounds, $choices);
             $links = [];
-            foreach ($xpath->query($groups.'//a[@class="league-match"]') as $link) {
-                $links[] = $link->getAttribute('href');
+            foreach ($choices as $choice) {
+                $path = $choice->getAttribute('href');
+                $page = $this->get($path)->assertOk()->assertSee('rel="canonical" href="'.url($path).'"', false);
+                $roundDoc = new \DOMDocument();
+                $roundDoc->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+                $matches = (new \DOMXPath($roundDoc))->query('//a[@class="league-match"]');
+                $this->assertCount($size, $matches);
+                foreach ($matches as $link) {
+                    $links[] = $link->getAttribute('href');
+                }
             }
             // Identical synthetic pairings at each kickoff exercise the unique numeric fallback.
             $this->assertCount($rounds * $size, array_unique($links));
