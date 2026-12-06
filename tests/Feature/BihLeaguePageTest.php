@@ -131,6 +131,10 @@ class BihLeaguePageTest extends IsolatedSchemaTestCase
             $this->assertStringContainsString('Završeno', $text);
             $this->assertStringContainsString('U tijeku', $text);
             $this->assertStringContainsString('Zakazano', $text);
+            if ($path === self::HUB.'/raspored') {
+                $this->assertLessThan(strpos($text, 'Završeno'), strpos($text, 'U tijeku'));
+                $this->assertLessThan(strpos($text, 'Završeno'), strpos($text, 'Zakazano'));
+            }
         }
 
         $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-02 22:00:00 UTC'));
