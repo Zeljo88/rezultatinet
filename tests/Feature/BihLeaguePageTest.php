@@ -138,11 +138,12 @@ class BihLeaguePageTest extends IsolatedSchemaTestCase
         foreach ([self::HUB, self::HUB.'/raspored'] as $path) {
             Livewire::flushState();
             $response = $this->get($path)->assertOk()->assertSee('17. kolo · 2026/27')->assertDontSee('16. kolo ·')->assertDontSee('28.11.2026');
-            $this->assertCount(1, $this->xpath($response->getContent())->query('//main//a[contains(@href,"prvi-klub-vs-drugi-klub-01-12-2026")]'));
+            $this->assertCount($path === self::HUB ? 1 : 0, $this->xpath($response->getContent())->query('//main//a[contains(@href,"prvi-klub-vs-drugi-klub-01-12-2026")]'));
         }
         DB::table('fixtures')->where('id', $weekend)->delete();
         Livewire::flushState();
-        $this->get(self::HUB.'/raspored')->assertOk()->assertSee('16. kolo · 2026/27')->assertSee('Prvi klub 2–0 Drugi klub');
+        $this->get(self::HUB.'/raspored')->assertOk()->assertSee('14. kolo')->assertSee('03.12.2026');
+        $this->get(self::HUB.'/raspored?prikaz=rezultati&kolo=16')->assertOk()->assertSee('prvi-klub-vs-drugi-klub-01-12-2026');
 
         Livewire::flushState();
         $archive = $this->xpath($this->get(self::HUB.'?sezona=2025')->assertOk()->assertSee('Konačni poredak')->getContent());

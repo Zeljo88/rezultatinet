@@ -10,6 +10,7 @@ use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use App\Support\ResultRounds;
+use App\Support\ScheduleRounds;
 use Carbon\CarbonInterface;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
@@ -30,6 +31,7 @@ class LeagueSchedule extends Component
     public ?string $requestedRound = null;
     private array $roundLinks = [];
     private int $activeRound = 0;
+    private array $catchUps = [];
 
     public function mount(string $slug): void
     {
@@ -41,13 +43,13 @@ class LeagueSchedule extends Component
             $page = filter_var(request()->query('stranica', 1), FILTER_VALIDATE_INT);
             abort_unless($page > 0 && $page <= intdiv(PHP_INT_MAX, 30), 404);
             $this->resultsPage = $page;
-            $round = request()->query('kolo');
-            abort_if(request()->has('kolo') && (!is_string($round) || $round === '' || request()->has('stranica')), 404);
-            $this->requestedRound = $round;
         }
+        $round = request()->query('kolo');
+        abort_if(request()->has('kolo') && (!is_string($round) || $round === '' || request()->has('stranica')), 404);
+        $this->requestedRound = $round;
     }
 
-    protected function loadFixtures(?int $fixtureSeason, CarbonInterface $now, bool $archive, bool $confirmedOnly, array $excluded): void
+    protected function loadFixtures(?int $fixtureSeason, CarbonInterface $now, bool $archive, bool $confirmedOnly, ?array &$featured): void
     {
         if ($fixtureSeason === null) {
             abort_if($this->resultsPage > 1 || $this->requestedRound !== null, 404);
@@ -56,7 +58,7 @@ class LeagueSchedule extends Component
             return;
         }
 
-        $liveStatuses = ['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE'];
+        $liveStatuses = ScheduleRounds::LIVE;
 
         $mapFixture = function ($f) use ($liveStatuses) {
             $isFT   = in_array($f->status_short, LeagueSeason::RESULTS);
@@ -87,13 +89,10 @@ class LeagueSchedule extends Component
         };
 
         $fixtures = Fixture::with(['homeTeam', 'awayTeam', 'score'])
-            ->where('league_id', $this->league->id)->where('season', $fixtureSeason)->whereNotIn('id', $excluded);
+            ->where('league_id', $this->league->id)->where('season', $fixtureSeason);
 
-        $upcoming = $archive || $this->resultsOnly ? collect() : \App\Support\ReviewedFixtures::upcoming(clone $fixtures, $confirmedOnly, $now)
-            ->orderBy('kick_off')->orderBy('id')
-            ->get();
-
-        $finished = $fixtures
+        $upcoming = collect();
+        $finished = (clone $fixtures)
             ->whereIn('status_short', LeagueSeason::RESULTS)
             ->where('kick_off', '<=', $now)
             ->orderByDesc('kick_off')->orderByDesc('id');
@@ -121,14 +120,57 @@ class LeagueSchedule extends Component
             }
             $recent = $finished->whereKey($pages[$this->activeRound]['ids'] ?? [])->get();
         } else {
-            $recent = $finished->when($this->slug !== 'hnl', fn ($query) => $query->limit(20))->get();
+            [$pages, $default] = $archive ? [[], ''] : ScheduleRounds::pages($fixtures, $confirmedOnly, $now, $featured);
+            $key = $this->requestedRound ?? $default;
+            if ($this->requestedRound !== null && !isset($pages[$key])) {
+                // A bookmarked schedule round may have moved entirely to results.
+                foreach ((clone $finished)->reorder()->distinct()->pluck('round') as $round) {
+                    if (filled($round) && ResultRounds::identity($round)['key'] === $key) {
+                        abort(new \Illuminate\Http\RedirectResponse(
+                            url('/liga/'.$this->slug.'/raspored').'?prikaz=rezultati&kolo='.rawurlencode($key)
+                        ));
+                    }
+                }
+                abort(404);
+            }
+            $this->roundLinks = [];
+            foreach ($pages as $page) {
+                $query = (string) $page['key'] === $default ? '' : '?kolo='.rawurlencode($page['key']);
+                $this->roundLinks[] = [
+                    'label' => $page['label'], 'query' => '/liga/'.$this->slug.'/raspored'.$query,
+                    'key' => (string) $page['key'],
+                ];
+            }
+            $this->activeRound = array_search($key, array_column($this->roundLinks, 'key'), true) ?: 0;
+            $recent = collect();
+            if ($pages) {
+                $page = $pages[$key];
+                $featuredIds = array_column($featured['matches'] ?? [], 'id');
+                if ($featured && $key === (string) $featured['number'] && !array_diff($page['ids'], $featuredIds)) {
+                    $links = array_column($this->roundLinks, 'query', 'key');
+                    foreach ($featured['rearranged'] as $match) {
+                        if (isset($links[$match['round']])) {
+                            $this->catchUps[] = $match + ['query' => $links[$match['round']]];
+                        }
+                    }
+                    $featured['rearranged'] = [];
+                } else {
+                    $featured = null;
+                    $upcoming = ScheduleRounds::fixtures($fixtures, $page, $now);
+                }
+            }
+            if (!$pages || empty($pages[$key]['rounds'])) {
+                $recent = $finished->whereNotIn('id', $featured['ids'] ?? [])->limit(6)->get();
+            }
         }
 
         // HNL's scheduled links keep their identity if the kickoff date moves.
-        $paths = MatchRoute::pathsFor($this->slug === 'hnl' ? $recent : $upcoming->concat($recent));
+        $paths = MatchRoute::pathsFor($upcoming->concat($recent));
         if ($this->slug === 'hnl') {
             foreach ($upcoming as $fixture) {
-                $paths->put($fixture->id, route('match.detail', $fixture->id, false));
+                if (in_array($fixture->status_short, ['NS', 'TBD'], true)) {
+                    $paths->put($fixture->id, route('match.detail', $fixture->id, false));
+                }
             }
         }
         $row = fn (Fixture $fixture) => $mapFixture($fixture) + ['match_url' => $paths[$fixture->id]];
@@ -179,7 +221,7 @@ class LeagueSchedule extends Component
         $archive = $latestResult !== null && $latestResult->kick_off->lt($now->copy()->subDays(LeagueSeason::RECENT_DAYS))
             && !LeagueSeason::hasReturnFixture($this->league, $fixtureSeason, $now);
         $leagueRound = $this->resultsOnly ? null : LeagueRound::forPage($this->slug, $this->league, $fixtureSeason);
-        $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, $leagueRound['ids'] ?? []);
+        $this->loadFixtures($fixtureSeason, $now, $archive, $recentSeasonOnly, $leagueRound);
 
         $leagueName   = LeagueRoute::title($this->slug, $this->league->name);
         $season = LeagueSeason::format($fixtureSeason);
@@ -206,11 +248,18 @@ class LeagueSchedule extends Component
                 ? "{$leagueName} — trenutačno nema dostupnih rezultata."
                 : ($archive ? 'Arhiva' : 'Rezultati')." · {$leagueName} {$season}{$suffix}. Odigrane utakmice, datumi i rezultati po klubovima.";
             $canonicalUrl .= $query;
+        } elseif ($this->roundLinks) {
+            $selected = $this->roundLinks[$this->activeRound];
+            $canonicalUrl = url($selected['query']);
+            $suffix = ' · '.$selected['label'];
+            $metaTitle = "{$leagueName} {$season} Raspored{$suffix} | rezultati.net";
+            $metaDescription = "{$leagueName} {$season}. {$selected['label']} — utakmice, termini i dostupni rezultati.";
         }
 
         return view('livewire.league-schedule', [
             'season'     => $season,
             'roundLinks' => $this->roundLinks,
+            'catchUps' => $this->catchUps,
             'activeRound' => $this->activeRound,
             'resultsSuffix' => $suffix,
             'leagueName' => $leagueName,

@@ -88,8 +88,53 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
             $this->fixture(1, 2026, now()->addDays($day * 2)->toDateTimeString(), 'NS');
         }
         $page = $this->get('/liga/premier-league/raspored')->assertOk()
-            ->assertSeeInOrder(['12.2026.', '01.2027.', '/utakmica/domaci-klub-vs-gostujuci-klub-13-01-2027'], false);
-        $this->assertSame(23, substr_count($page->getContent(), 'class="league-match"'));
+            ->assertSeeInOrder(['12.2026.', '01.2027.'], false)->assertDontSee('13-01-2027');
+        $next = $this->get('/liga/premier-league/raspored?kolo=mjesec-2027-01')->assertOk()
+            ->assertSee('/utakmica/domaci-klub-vs-gostujuci-klub-13-01-2027', false);
+        // Both unnumbered month pages keep a separate preview of the single final.
+        $links = [];
+        foreach ([$page, $next] as $response) {
+            $doc = new \DOMDocument();
+            $doc->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            foreach ((new \DOMXPath($doc))->query('//section[1]//a[@class="league-match"]') as $link) {
+                $links[] = $link->getAttribute('href');
+            }
+        }
+        $this->assertCount(22, $links);
+        $this->assertCount(22, array_unique($links));
+        Http::assertNothingSent();
+    }
+
+    public function test_schedule_pages_follow_pending_rounds_and_finished_bookmarks_lead_to_results(): void
+    {
+        $path = '/liga/premier-league/raspored';
+        $add = function ($round, $kickoff, $status) {
+            $id = $this->fixture(1, 2026, $kickoff, $status);
+            DB::table('fixtures')->where('id', $id)->update(['round' => 'Regular Season - '.$round]);
+            return $id;
+        };
+        $add(14, '2026-11-27 12:00:00', 'FT');
+        $add(14, '2026-11-28 12:00:00', 'PST');
+        $live = $add(14, '2026-11-30 12:00:00', '2H');
+        DB::table('fixture_scores')->insert(['fixture_id' => $live, 'home_fulltime' => 2, 'away_fulltime' => 1]);
+        $add(8, '2026-12-02 12:00:00', 'NS');
+        $add(15, '2026-12-05 12:00:00', 'NS');
+        $add(16, '2026-12-12 12:00:00', 'TBD');
+        $add(4, '2026-11-01 12:00:00', 'NS');
+        $this->get($path)->assertOk()->assertSee('<summary>14. kolo</summary>', false)
+            ->assertSee('Kraj')->assertSee('Odgođeno')->assertSee('U tijeku')->assertSee('<b>2</b>', false)
+            ->assertSee('?kolo=8')->assertSee('?kolo=15')->assertDontSee('?kolo=4')->assertDontSee('05.12.2026');
+        $this->get($path.'?kolo=15')->assertOk()->assertSee('Raspored 2026/27 · 15. kolo')
+            ->assertSee('rel="canonical" href="'.url($path.'?kolo=15').'"', false)
+            ->assertSee('05.12.2026')->assertDontSee('U tijeku')->assertDontSee('02.12.2026');
+        $this->get($path.'?kolo=16')->assertOk()->assertSee('Satnica nije potvrđena');
+        foreach (['999', '', '15&stranica=1'] as $invalid) {
+            $this->get($path.'?kolo='.$invalid)->assertNotFound();
+        }
+        DB::table('fixtures')->where('id', $live)->update(['status_short' => 'FT']);
+        $this->get($path)->assertOk()->assertSee('<summary>8. kolo</summary>', false)->assertDontSee('?kolo=14');
+        $this->get($path.'?kolo=14')->assertRedirect($path.'?prikaz=rezultati&kolo=14');
+        $this->get($path.'?prikaz=rezultati&kolo=14')->assertOk()->assertSee('27.11.2026');
         Http::assertNothingSent();
     }
 
@@ -165,8 +210,8 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         $full = $this->get($path.'?prikaz=rezultati')->assertOk()->assertDontSee('Svi dostupni rezultati');
         $this->assertSame(8, substr_count($full->getContent(), 'class="league-match"'));
         $this->fixture(1, 2026, now()->addDay()->toDateTimeString(), 'NS');
-        $active = $this->get($path)->assertOk()->assertDontSee('Svi dostupni rezultati');
-        $this->assertSame(9, substr_count($active->getContent(), 'class="league-match"'));
+        $active = $this->get($path)->assertOk()->assertSee('Svi dostupni rezultati');
+        $this->assertSame(6, substr_count($active->getContent(), 'class="league-match"'));
     }
 
     private function fixture(int $leagueId, int $season, string $kickoff, string $status): int

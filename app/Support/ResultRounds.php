@@ -19,18 +19,9 @@ final class ResultRounds
                 $unknown[] = $row->id;
                 continue;
             }
-            $key = 'naziv-'.$round;
-            $label = $round;
-            $stage = $round;
-            $number = 0;
-            if (preg_match('/^(?:(.+?)\s*-\s*)?(\d+)(?:\.\s*kolo)?$/iu', $round, $m)) {
-                $number = (int) $m[2];
-                $stage = in_array($m[1], ['', 'Regular Season', 'FBiH', 'RS'], true) ? '' : $m[1];
-                $key = $stage === '' ? (string) $number : 'faza-'.$stage.'-'.$number;
-                $prefix = $stage === 'League Stage' ? 'Ligaška faza' : $stage;
-                $label = ($prefix === '' ? '' : $prefix.' · ').$number.'. kolo';
-            }
-            $pages[$key] ??= compact('key', 'label', 'stage', 'number') + ['ids' => [], 'times' => []];
+            $identity = self::identity($round);
+            $key = $identity['key'];
+            $pages[$key] ??= $identity + ['ids' => [], 'times' => []];
             $pages[$key]['ids'][] = $row->id;
             $pages[$key]['times'][] = strtotime($row->kick_off);
         }
@@ -60,5 +51,23 @@ final class ResultRounds
             $pages[] = ['key' => 'ostalo-'.($i + 1), 'label' => 'Bez oznake kola'.(count($unknown) > 30 ? ' · '.($i + 1) : ''), 'ids' => $ids];
         }
         return [$pages, $default];
+    }
+
+    /** Both tabs use the same URL key for a round, including named cup stages. */
+    public static function identity(string $round): array
+    {
+        $round = trim($round);
+        $key = 'naziv-'.$round;
+        $label = $round;
+        $stage = $round;
+        $number = 0;
+        if (preg_match('/^(?:(.+?)\s*-\s*)?(\d+)(?:\.\s*kolo)?$/iu', $round, $m)) {
+            $number = (int) $m[2];
+            $stage = in_array($m[1], ['', 'Regular Season', 'FBiH', 'RS'], true) ? '' : $m[1];
+            $key = $stage === '' ? (string) $number : 'faza-'.$stage.'-'.$number;
+            $prefix = $stage === 'League Stage' ? 'Ligaška faza' : $stage;
+            $label = ($prefix === '' ? '' : $prefix.' · ').$number.'. kolo';
+        }
+        return compact('key', 'label', 'stage', 'number');
     }
 }
