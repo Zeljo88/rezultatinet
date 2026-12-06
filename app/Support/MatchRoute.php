@@ -156,7 +156,11 @@ final class MatchRoute
     private static function teamMatches(array $keys, string $column): array
     {
         $ids = [];
-        foreach (array_chunk($keys, 250) as $chunk) {
+        // Each legacy batch scans normalized team names. Resolve a busy day in
+        // one pass on MariaDB. SQLite has a smaller compound SELECT limit.
+        $size = $column === self::LEGACY_TEAM_LOOKUP_SQL && in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)
+            ? 2000 : 250;
+        foreach (array_chunk($keys, $size) as $chunk) {
             $inputs = implode(' UNION ALL ', array_fill(0, count($chunk), 'SELECT ? AS route_key'));
             $matches = DB::select(
                 "SELECT input.route_key, MIN(teams.id) AS team_id, COUNT(*) AS hits

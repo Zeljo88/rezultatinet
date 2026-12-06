@@ -11,22 +11,19 @@
         default => $d->locale('hr')->isoFormat('ddd'),
     };
     $filters = ['sve' => ['Sve', 'all'], 'uzivo' => ['Uživo', 'live'], 'zavrseno' => ['Gotovo', 'finished'], 'zakazano' => ['Raspored', 'upcoming']];
-    $dayIds = [];
-    foreach ($fixtures as $group) {
-        foreach ($group['fixtures'] ?? $group as $row) {
-            $dayIds[] = (int) $row['id'];
-        }
-    }
 @endphp
 <div data-live-scores class="scoreboard"
+    data-board-day="{{ $selectedDate }}" data-board-token="{{ $sections['token'] ?? '' }}"
+    @click="handleBoardClick($event)"
     x-data="{
-        activeFilter: 'sve', favorites: [], pageTitle: document.title,
+        activeFilter: 'sve', favorites: [], expanded: {}, pageTitle: document.title,
         pendingDay: '', dayError: '',
         init() {
             try {
                 const saved = JSON.parse(localStorage.getItem('rezultati:favoriti:{{ $sport }}') || '[]');
                 if (Array.isArray(saved)) this.favorites = saved.filter(Number.isInteger);
             } catch {}
+            this.$watch('activeFilter', () => this.syncBoard());
         },
         async switchDay(date, control) {
             if (this.pendingDay) return;
@@ -35,7 +32,7 @@
             const hadFocus = document.activeElement === control;
             this.pendingDay = date;
             try {
-                await this.$wire.$call('setDate', date);
+                await this.$wire.$call('setDate', date, window.scoreDays?.token(this.$root, date) ?? null);
                 if (this.$wire.selectedDate !== date) this.dayError = 'Taj datum više nije dostupan. Odaberite drugi dan.';
             } catch {
                 this.dayError = 'Utakmice se nisu učitale. Pokušajte ponovno.';
@@ -50,9 +47,38 @@
                 });
             }
         },
-        toggleFavorite(id) {
-            this.favorites = this.favorites.includes(id) ? this.favorites.filter(item => item !== id) : [...this.favorites, id];
-            try { localStorage.setItem('rezultati:favoriti:{{ $sport }}', JSON.stringify(this.favorites)); } catch {}
+        handleBoardClick(event) {
+            const button = event.target.closest('.score-star, .score-league-toggle');
+            if (!button || button.disabled) return;
+            if (button.matches('.score-star')) {
+                const id = Number(button.dataset.match);
+                this.favorites = this.favorites.includes(id) ? this.favorites.filter(item => item !== id) : [...this.favorites, id];
+                try { localStorage.setItem('rezultati:favoriti:{{ $sport }}', JSON.stringify(this.favorites)); } catch {}
+                button.setAttribute('aria-pressed', String(this.favorites.includes(id)));
+                if (this.activeFilter === 'favoriti') this.$root.querySelector('[data-filter=favoriti]')?.focus({ preventScroll: true });
+                return;
+            }
+            const key = button.closest('.score-league').getAttribute('wire:key');
+            const open = button.getAttribute('aria-expanded') !== 'true';
+            this.expanded[key] = open;
+            button.setAttribute('aria-expanded', String(open));
+        },
+        syncBoard() {
+            const board = this.$root;
+            board.dataset.view = this.activeFilter;
+            const filtered = this.activeFilter !== 'sve';
+            for (const button of board.querySelectorAll('.score-league-toggle')) {
+                const key = button.closest('.score-league').getAttribute('wire:key');
+                const open = filtered || (this.expanded[key] ?? button.dataset.open === '1');
+                if (button.disabled !== filtered) button.disabled = filtered;
+                if (button.getAttribute('aria-expanded') !== String(open)) button.setAttribute('aria-expanded', String(open));
+            }
+            const saved = new Set(this.favorites);
+            const selector = saved.size ? '.score-star' : '.score-star[aria-pressed=true]';
+            for (const button of board.querySelectorAll(selector)) {
+                const pressed = String(saved.has(Number(button.dataset.match)));
+                if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+            }
         }
     }"
     @unless($keepPageTitle ?? false)
@@ -61,13 +87,18 @@
         : $wire.selectedDate.split('-').reverse().join('.') + '. | rezultati.net'"
     @endunless
     x-init="
+        syncBoard();
         let focusedMatch = null;
-        $wire.$hook('morph', ({ el }) => {
+        let needsFullBoard = false;
+        $wire.$hook('morph', ({ el, toEl }) => {
+            needsFullBoard = window.scoreDays?.restore(el, toEl) === false;
             const active = document.activeElement;
             focusedMatch = el.contains(active) &amp;&amp; active.matches('.match-row-link')
                 ? { node: active, href: active.getAttribute('href') } : null;
         });
         $wire.$hook('morphed', () => {
+            if (needsFullBoard) $nextTick(() => $wire.$refresh());
+            syncBoard();
             const match = focusedMatch; focusedMatch = null;
             $nextTick(() => {
                 if (match?.node.isConnected &amp;&amp; match.node.getAttribute('href') === match.href
@@ -129,127 +160,31 @@
         </div>
     </div>
 
+    <div wire:key="score-list-{{ $selectedDate }}">
     @if(empty($fixtures))
         <p class="score-empty">Nema utakmica za odabrani datum.</p>
     @else
         @foreach($filters as $key => [$label, $countKey])
             @if($key !== 'sve' && empty($counts[$countKey]))
-                <p class="score-empty" x-cloak x-show="activeFilter === '{{ $key }}'">{{ match($key) {
+                <p class="score-empty" data-empty="{{ $key }}">{{ match($key) {
                     'uzivo' => 'Nema utakmica uživo za odabrani dan.',
                     'zavrseno' => 'Nema završenih utakmica za odabrani dan.',
                     default => 'Nema zakazanih utakmica za odabrani dan.',
                 } }}</p>
             @endif
         @endforeach
-        <p class="score-empty" x-cloak x-show="activeFilter === 'favoriti' && !{{ json_encode($dayIds) }}.some(id => favorites.includes(id))">
+        <p class="score-empty" data-empty="favoriti">
             Nema omiljenih utakmica za ovaj dan. Označite utakmicu zvjezdicom.
         </p>
 
         @foreach($fixtures as $leagueName => $group)
-            @php
-                $rows = $group['fixtures'] ?? $group;
-                $statuses = collect($rows)->pluck('filter_key')->filter()->unique()->values();
-                $ids = array_map('intval', array_column($rows, 'id'));
-                $leagueSlug = $rows[0]['league_slug'] ?? null;
-                $showHnlScorers = $leagueSlug === 'hnl' && \App\Support\LeagueScorerData::hnlAvailable();
-                $parts = explode(' — ', $leagueName, 2);
-                $country = count($parts) === 2 ? $parts[0] : '';
-                $country = match ($country) {
-                    'Bosnia', 'Bosnia and Herzegovina' => 'Bosna i Hercegovina', 'Croatia' => 'Hrvatska',
-                    'Slovenia' => 'Slovenija', 'Serbia' => 'Srbija', 'Montenegro' => 'Crna Gora',
-                    'Macedonia', 'North Macedonia' => 'Sjeverna Makedonija', 'England' => 'Engleska',
-                    'Spain' => 'Španjolska', 'Germany' => 'Njemačka', 'Italy' => 'Italija', 'France' => 'Francuska',
-                    default => $country,
-                };
-                $name = match ($leagueSlug) {
-                    'premijer-liga-bih' => 'WWIN liga BiH', 'hnl' => 'SuperSport HNL',
-                    default => $parts[1] ?? $parts[0],
-                };
-            @endphp
-            <section class="score-league" wire:key="league-{{ $selectedDate }}-{{ md5($leagueName) }}"
-                     x-data="{ open: {{ ($group['expanded'] ?? true) ? 'true' : 'false' }} }"
-                     x-show="activeFilter === 'sve' || (activeFilter === 'favoriti' ? {{ json_encode($ids) }}.some(id => favorites.includes(id)) : {{ $statuses->toJson() }}.includes(activeFilter))">
-                <header class="score-league-head">
-                    <button class="score-league-toggle" type="button" @click="open = !open" :aria-expanded="open || activeFilter !== 'sve'" :disabled="activeFilter !== 'sve'">
-                        @if(!empty($rows[0]['league_logo']))<img src="{{ $rows[0]['league_logo'] }}" alt="" loading="lazy">@endif
-                        <span class="score-league-name">@if($country)<small>{{ $country }}</small>@endif<strong>{{ $name ?: 'Ostale lige' }}</strong></span>
-                        <span class="score-chevron" x-show="activeFilter === 'sve'" x-text="open ? '▾' : '▸'" aria-hidden="true"></span>
-                    </button>
-                    @if($leagueSlug && in_array($leagueSlug, \App\Support\SitemapLeaguePolicy::SLUGS, true))
-                        <nav class="score-league-links{{ $showHnlScorers ? ' has-scorers' : '' }}" aria-label="{{ $name }}">
-                            <a class="score-table" href="/liga/{{ $leagueSlug }}">Tablica</a>
-                            <a class="score-table" href="/liga/{{ $leagueSlug }}/raspored">Raspored</a>
-                            @if($showHnlScorers)
-                                <a class="score-table" href="/liga/hnl/strijelci">Strijelci HNL-a</a>
-                            @endif
-                        </nav>
-                    @endif
-                </header>
-                <div x-show="open || activeFilter !== 'sve'">
-                    @foreach($rows as $fixture)
-                        @php
-                            $type = $fixture['type'] ?? 'football';
-                            $status = $fixture['status_short'] ?? '';
-                            $category = $fixture['filter_key'] ?? 'zakazano';
-                            $live = $category === 'uzivo';
-                            $finished = $category === 'zavrseno';
-                            $kickoff = !empty($fixture['date_only']) ? '–' : \App\Support\MatchTime::local($fixture['kick_off'])->format('H:i');
-                            $clock = match (true) {
-                                $status === 'HT' => 'Pol.',
-                                $live && $type === 'football' && isset($fixture['elapsed_minute']) => $fixture['elapsed_minute']."′",
-                                $live => $type === 'basketball' ? ($fixture['status_label'] ?? 'Uživo') : 'Uživo',
-                                $status === 'AWD' => 'Službeno',
-                                $finished => 'Kraj',
-                                default => $kickoff,
-                            };
-                            $notice = match ($status) {
-                                'PST' => 'Odgođeno', 'CANC' => 'Otkazano', 'ABD', 'INT', 'SUSP' => 'Prekinuto',
-                                'TBD' => 'Termin nije potvrđen', 'NS' => $category === 'ostalo' ? 'Nepotvrđeno' : '',
-                                default => '',
-                            };
-                            $id = (int) $fixture['id'];
-                        @endphp
-                        <div class="score-match" wire:key="match-row-{{ $type === 'football' ? '' : $type.'-' }}{{ $id }}"
-                             data-status="{{ $category }}" x-show="activeFilter === 'sve' || activeFilter === '{{ $category }}' || (activeFilter === 'favoriti' && favorites.includes({{ $id }}))">
-                            <button type="button" class="score-star" :aria-pressed="favorites.includes({{ $id }})" @click="toggleFavorite({{ $id }})"
-                                    aria-label="Favorit: {{ $fixture['home_team_name'] }} — {{ $fixture['away_team_name'] }}">
-                                <span aria-hidden="true" x-text="favorites.includes({{ $id }}) ? '★' : '☆'">☆</span>
-                            </button>
-                            <div class="score-clock">@if($live)<i class="score-live-dot" aria-hidden="true"></i>@endif<span>{{ $clock }}</span>@if($notice)<small>{{ $notice }}</small>@endif</div>
-                            <div class="score-teams">
-                                @foreach(['home', 'away'] as $side)
-                                    <div class="score-team">
-                                        <span class="score-crest" aria-hidden="true">
-                                            <small>{{ mb_strtoupper(mb_substr($fixture[$side.'_team_name'], 0, 1)) }}</small>
-                                            @if($logo = $fixture[$side.'_team_logo'] ?? null)
-                                                <img src="{{ $logo }}" alt="" loading="lazy" onload="this.previousElementSibling.hidden = true" onerror="this.hidden = true">
-                                            @endif
-                                        </span>
-                                        @if($type === 'football' && !empty($fixture[$side.'_team_slug']))
-                                            <a href="/tim/{{ $fixture[$side.'_team_slug'] }}">{{ $fixture[$side.'_team_name'] }}</a>
-                                        @else
-                                            <span>{{ $fixture[$side.'_team_name'] }}</span>
-                                        @endif
-                                    </div>
-                                @endforeach
-                            </div>
-                            @if($type === 'football')
-                                <a class="match-row-link score-values" aria-label="{{ $fixture['home_team_name'] }} — {{ $fixture['away_team_name'] }}" href="{{ $fixture['match_url'] ?? '/utakmica/'.$id }}">
-                            @else
-                                <div class="score-values">
-                            @endif
-                                @if($type === 'tennis' && !empty($fixture['score_sets']))
-                                    <b>{{ $fixture['score_sets'] }}</b>
-                                @else
-                                    @foreach(['home', 'away'] as $side)
-                                        <b>{{ $live || $finished ? ($fixture['score_'.$side] ?? '–') : '–' }}</b>
-                                    @endforeach
-                                @endif
-                            @if($type === 'football')</a>@else</div>@endif
-                        </div>
-                    @endforeach
-                </div>
-            </section>
+            @php $version = $sections['versions'][$leagueName] ?? null; @endphp
+            @if($version && ($sections['known'][$leagueName] ?? null) === $version)
+                <span hidden data-reuse-section="{{ $version }}"></span>
+            @else
+                @include('livewire.partials.score-league')
+            @endif
         @endforeach
     @endif
+    </div>
 </div>

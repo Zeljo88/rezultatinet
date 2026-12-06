@@ -113,6 +113,34 @@ class MatchTimeUiTest extends IsolatedSchemaTestCase
         }
     }
 
+    public function test_returning_day_reuses_only_unchanged_leagues_and_never_skips_fresh_scores(): void
+    {
+        DB::table('leagues')->insert(['id' => 2, 'api_league_id' => 140, 'name' => 'La Liga']);
+        $live = $this->fixture('2026-10-10 11:00:00', '1H');
+        $other = $this->fixture('2026-10-10 13:00:00');
+        DB::table('fixtures')->where('id', $other)->update(['league_id' => 2]);
+        DB::table('fixture_scores')->insert(['fixture_id' => $live, 'goals_home' => 0, 'goals_away' => 0]);
+        $board = Livewire::test(LiveScores::class);
+        $initial = $board->html();
+        $this->assertSame(2, substr_count($initial, 'class="score-match"'));
+        $this->assertStringNotContainsString('data-reuse-section=', $initial);
+        $this->assertSame(1, preg_match('/data-board-token="([a-f0-9]{64})"/', $initial, $matches));
+        $token = $matches[1];
+        $board->call('setDate', '2026-10-11')->assertSet('counts.all', 0);
+        DB::table('fixture_scores')->where('fixture_id', $live)->update(['goals_home' => 2]);
+        $board->call('setDate', '2026-10-10', $token)->assertSet('counts.all', 2)
+            ->assertSee('<b>2</b><b>0</b>', false);
+        $this->assertSame(1, substr_count($board->html(), 'data-reuse-section='));
+        $this->assertSame(1, substr_count($board->html(), 'class="score-match"'));
+        $board->call('loadFixtures');
+        $this->assertSame(2, substr_count($board->html(), 'class="score-match"'));
+        $board->call('setDate', '2026-10-11');
+        Carbon::setTestNow('2026-10-10 05:25:00 UTC');
+        $board->call('setDate', '2026-10-10', $token);
+        $this->assertSame(2, substr_count($board->html(), 'class="score-match"'));
+        $this->assertStringNotContainsString('data-reuse-section=', $board->html());
+    }
+
     public function test_busy_day_keeps_rows_in_html_and_out_of_every_livewire_update(): void
     {
         $rows = [];
