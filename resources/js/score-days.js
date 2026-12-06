@@ -3,7 +3,59 @@
 // shown before that response. Missing assets or expired tokens use full HTML.
 const boards = new WeakMap();
 
+function element(parent, tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    parent.append(node);
+    return node;
+}
+
+// Mirror the full server row using DOM properties, never HTML from team data.
+// Keep the original match anchor intact for keyboard focus and canonical URLs.
+function showRow(row, [id, clock, notice, home, away], saved) {
+    const parts = document.createDocumentFragment();
+    const star = element(parts, 'button', 'score-star');
+    star.type = 'button';
+    star.dataset.match = id;
+    star.setAttribute('aria-pressed', String(saved.has(id)));
+    star.setAttribute('aria-label', 'Favorit: ' + home[0] + ' — ' + away[0]);
+    const time = element(parts, 'div', 'score-clock');
+    if (row.dataset.status === 'uzivo') element(time, 'i', 'score-live-dot').setAttribute('aria-hidden', 'true');
+    element(time, 'span', null, clock);
+    if (notice) element(time, 'small', null, notice);
+    const teams = element(parts, 'div', 'score-teams');
+    for (const [name, slug, logo] of [home, away]) {
+        const team = element(teams, 'div', 'score-team');
+        const crest = element(team, 'span', 'score-crest');
+        crest.setAttribute('aria-hidden', 'true');
+        element(crest, 'small', null, (Array.from(name)[0] ?? '').toUpperCase());
+        if (logo) {
+            const image = element(crest, 'img');
+            image.alt = '';
+            image.loading = 'lazy';
+            // Attribute handlers survive the inert copies used when returning to a day.
+            image.setAttribute('onload', 'this.previousElementSibling.hidden = true');
+            image.setAttribute('onerror', 'this.hidden = true');
+            image.src = logo;
+        }
+        const label = element(team, slug ? 'a' : 'span', null, name);
+        if (slug) label.setAttribute('href', '/tim/' + slug);
+    }
+    row.prepend(parts);
+    delete row.dataset.details;
+}
+
 export const scoreDays = {
+    expand(league, filter, saved) {
+        if (filter === 'favoriti' && !saved.size) return;
+        for (const row of league.querySelectorAll('[data-details]')) {
+            if (filter !== 'sve' && filter !== 'favoriti' && filter !== row.dataset.status) continue;
+            const details = JSON.parse(row.dataset.details);
+            if (filter !== 'favoriti' || saved.has(details[0])) showRow(row, details, saved);
+        }
+    },
+
     token(board, day) {
         return boards.get(board)?.get(day)?.token ?? null;
     },

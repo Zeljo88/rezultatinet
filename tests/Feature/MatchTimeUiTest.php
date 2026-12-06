@@ -113,6 +113,30 @@ class MatchTimeUiTest extends IsolatedSchemaTestCase
         }
     }
 
+    public function test_compact_switch_is_opt_in_safe_and_tracks_fresh_scores(): void
+    {
+        $id = $this->fixture('2026-10-10 11:30:00', 'FT');
+        DB::table('fixture_scores')->insert(['fixture_id' => $id, 'goals_home' => 1, 'goals_away' => 0]);
+        $name = "O'Brien & \"<script>bad()</script>\"";
+        DB::table('teams')->where('id', 1506)->update(['name' => $name]);
+        $board = Livewire::test(LiveScores::class);
+        $url = '/utakmica/arsenal-vs-leeds-10-10-2026';
+        $board->assertSee($url)->assertSee('class="score-star"', false)->assertDontSee('data-details=');
+        foreach ([1, 1, 2] as $goals) {
+            DB::table('fixture_scores')->where('fixture_id', $id)->update(['goals_home' => $goals]);
+            $board->call('setDate', '2026-10-10', null, true)->assertSee($url)
+                ->assertSee("<b>{$goals}</b><b>0</b>", false);
+            $doc = new \DOMDocument();
+            $doc->loadHTML($board->html(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+            $xpath = new \DOMXPath($doc);
+            $this->assertSame(0, $xpath->query('//script[contains(., "bad()")]')->length);
+            $details = json_decode($xpath->evaluate('string(//*[@data-details]/@data-details)'), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame([$id, 'Kraj', $name], [$details[0], $details[1], $details[3][0]]);
+        }
+        $board->call('loadFixtures')->assertSee('class="score-star"', false)->assertDontSee('data-details=');
+        $board->call('setDate', '2026-10-10')->assertDontSee('data-details=');
+    }
+
     public function test_returning_day_reuses_only_unchanged_leagues_and_never_skips_fresh_scores(): void
     {
         DB::table('leagues')->insert(['id' => 2, 'api_league_id' => 140, 'name' => 'La Liga']);

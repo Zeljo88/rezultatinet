@@ -3,12 +3,13 @@
 namespace App\Support;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\HtmlString;
 
 final class ScoreboardSections
 {
-    // Only fingerprints are shared. Never cache a Livewire snapshot, user state or scores.
+    // Only public league markup is reusable. Never cache a component or visitor state.
     // Bump when changing the section template so already-open tabs get fresh markup.
-    private const PREFIX = 'scoreboard:sections:v1:';
+    private const PREFIX = 'scoreboard:sections:v2:';
 
     public static function prepare(string $sport, string $day, array $groups, ?string $previous): array
     {
@@ -35,5 +36,55 @@ final class ScoreboardSections
         }
 
         return compact('token', 'versions', 'known', 'hnlScorers');
+    }
+
+    /** Batch cache reads and writes. Fresh row fingerprints invalidate changed
+     * scores, clocks, team names, routes and scorer links before rendering.
+     */
+    public static function render(string $selectedDate, array $groups, ?array $sections, bool $compactRows): HtmlString
+    {
+        $keys = [];
+        foreach ($sections['versions'] ?? [] as $name => $version) {
+            if (($sections['known'][$name] ?? null) !== $version) {
+                $keys[$name] = self::PREFIX.($compactRows ? 'compact:' : 'full:').$version;
+            }
+        }
+
+        try {
+            $cached = $keys ? Cache::many(array_values($keys)) : [];
+        } catch (\Throwable $error) {
+            report($error);
+            $keys = $cached = [];
+        }
+
+        $html = '';
+        $fresh = [];
+        foreach ($groups as $leagueName => $group) {
+            $version = $sections['versions'][$leagueName] ?? null;
+            if ($version && ($sections['known'][$leagueName] ?? null) === $version) {
+                $html .= '<span hidden data-reuse-section="'.$version.'"></span>';
+                continue;
+            }
+            $key = $keys[$leagueName] ?? null;
+            $fragment = $cached[$key] ?? null;
+            if (!is_string($fragment)) {
+                $fragment = view('livewire.partials.score-league', compact(
+                    'selectedDate', 'leagueName', 'group', 'version', 'sections', 'compactRows'
+                ))->render();
+                if ($key !== null) {
+                    $fresh[$key] = $fragment;
+                }
+            }
+            $html .= $fragment;
+        }
+        if ($fresh) {
+            try {
+                Cache::putMany($fresh, 180);
+            } catch (\Throwable $error) {
+                report($error);
+            }
+        }
+
+        return new HtmlString($html);
     }
 }
