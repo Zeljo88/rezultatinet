@@ -145,8 +145,13 @@ class LeagueSchedule extends Component
             $recent = collect();
             if ($pages) {
                 $page = $pages[$key];
+                // Keep kickoff order within each group, with live and upcoming
+                // games above the rest on the schedule only.
+                $pending = array_fill_keys($page['ids'], true);
                 $featuredIds = array_column($featured['matches'] ?? [], 'id');
                 if ($featured && $key === (string) $featured['number'] && !array_diff($page['ids'], $featuredIds)) {
+                    $featured['matches'] = collect($featured['matches'])
+                        ->sortBy(fn ($match) => !isset($pending[$match['id']]))->values()->all();
                     $links = array_column($this->roundLinks, 'query', 'key');
                     foreach ($featured['rearranged'] as $match) {
                         if (isset($links[$match['round']])) {
@@ -156,7 +161,8 @@ class LeagueSchedule extends Component
                     $featured['rearranged'] = [];
                 } else {
                     $featured = null;
-                    $upcoming = ScheduleRounds::fixtures($fixtures, $page, $now);
+                    $upcoming = ScheduleRounds::fixtures($fixtures, $page, $now)
+                        ->sortBy(fn ($match) => !isset($pending[$match->id]))->values();
                 }
             }
             if (!$pages || empty($pages[$key]['rounds'])) {

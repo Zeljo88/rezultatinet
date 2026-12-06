@@ -122,7 +122,7 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         $add(16, '2026-12-12 12:00:00', 'TBD');
         $add(4, '2026-11-01 12:00:00', 'NS');
         $this->get($path)->assertOk()->assertSee('<summary>14. kolo</summary>', false)
-            ->assertSee('Kraj')->assertSee('Odgođeno')->assertSee('U tijeku')->assertSee('<b>2</b>', false)
+            ->assertSeeInOrder(['Utakmice kola', 'U tijeku', 'Kraj', 'Odgođeno'])->assertSee('<b>2</b>', false)
             ->assertSee('?kolo=8')->assertSee('?kolo=15')->assertDontSee('?kolo=4')->assertDontSee('05.12.2026');
         $this->get($path.'?kolo=15')->assertOk()->assertSee('Raspored 2026/27 · 15. kolo')
             ->assertSee('rel="canonical" href="'.url($path.'?kolo=15').'"', false)

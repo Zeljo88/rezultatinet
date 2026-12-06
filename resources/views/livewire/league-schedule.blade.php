@@ -34,7 +34,7 @@
     @if(!$resultsOnly && $seasonAvailable && !$archive && (!$roundLinks || empty($leagueRound)))
     <section class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
         <h2 class="text-base font-bold text-white px-4 py-3 border-b border-[#2a2a2a] bg-[#0f0f0f]">
-            Sljedeće utakmice
+            {{ $roundLinks && !str_starts_with($roundLinks[$activeRound]['key'], 'mjesec-') ? 'Utakmice kola' : 'Sljedeće utakmice' }}
         </h2>
         @if(empty($upcomingFixtures))
             <p class="text-gray-500 text-sm px-4 py-6">{{ empty($regionalLeague) ? 'Nema zakazanih utakmica.' : 'Trenutačno nemamo potvrđene termine sljedećih utakmica.' }}</p>
