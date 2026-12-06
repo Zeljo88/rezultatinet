@@ -7,6 +7,7 @@ use App\Models\TennisMatch;
 use Carbon\Carbon;
 use App\Support\MatchTime;
 use App\Support\MatchRoute;
+use App\Support\ScoreboardSections;
 use App\Support\LeagueRoute;
 use App\Support\FootballFixtureStatus;
 use Livewire\Attributes\Locked;
@@ -16,6 +17,7 @@ class LiveScores extends Component
 {
     // Request-local only. Public rows exceed the Livewire upload limit on busy days.
     protected ?array $fixtures = null;
+    private ?string $previousSections = null;
     public array $counts = [];
     public string $tab = 'today';
     public string $sport = 'football';
@@ -101,9 +103,10 @@ class LiveScores extends Component
         $this->loadFixtures();
     }
 
-    public function setDate(string $date): void
+    public function setDate(string $date, ?string $previousSections = null): void
     {
         if ($this->selectableDate($date)) {
+            $this->previousSections = $previousSections;
             $this->selectedDate = $date;
             $this->loadFixtures();
         }
@@ -126,7 +129,8 @@ class LiveScores extends Component
             ->select('fixtures.*')
             ->where(fn ($q) => MatchTime::onDay($q, 'fixtures.kick_off', $day))
             ->orderByRaw('CASE leagues.api_league_id ' . collect($this->priorityLeagues)->map(fn ($id, $index) => 'WHEN ' . (int) $id . ' THEN ' . ($index + 1))->implode(' ') . ' ELSE 999 END ASC')
-            ->orderBy('fixtures.kick_off');
+            // Simultaneous games need stable order across reads and live updates.
+            ->orderBy('fixtures.kick_off')->orderBy('fixtures.id');
     }
 
     // ─── Counts for pills ────────────────────────────────────────────────────
@@ -337,7 +341,7 @@ class LiveScores extends Component
         $ftStatuses   = ['FT','AOT'];
 
         $query = BasketballGame::query()->where(fn ($q) => MatchTime::onDay($q, 'game_date', $day))
-            ->orderBy('game_date');
+            ->orderBy('game_date')->orderBy('id');
 
         $grouped = [];
         foreach ($query->get() as $game) {
@@ -370,7 +374,7 @@ class LiveScores extends Component
         $finishedStatuses = ['Finished','Retired','Walkover','Default','FT'];
 
         $query = TennisMatch::query()->where(fn ($q) => MatchTime::onDay($q, 'match_date', $day))
-            ->orderBy('match_date');
+            ->orderBy('match_date')->orderBy('id');
 
         $grouped = [];
         foreach ($query->get() as $match) {
@@ -417,6 +421,7 @@ class LiveScores extends Component
 
         return view('livewire.live-scores', [
             'fixtures' => $this->fixtures,
+            'sections' => ScoreboardSections::prepare($this->sport, $this->selectedDay(), $this->fixtures, $this->previousSections),
             'prevDate' => $this->getPrevDate(),
             'nextDate' => $this->getNextDate(),
             'counts'   => $this->counts,
