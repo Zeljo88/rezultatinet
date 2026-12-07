@@ -46,6 +46,16 @@ final class LeagueFixtureRecoveryWriter
         return $this->persist($row, true, true, 'insert');
     }
 
+    /** Only the coverage transaction may advance a pending match before the normal deadline. */
+    public function finishPending(array $row): string
+    {
+        if (! DB::transactionLevel() || data_get($row, 'fixture.status.short') !== 'FT') {
+            return 'skipped';
+        }
+
+        return $this->persist($row, false, true, 'pending');
+    }
+
     private function persist(array $row, bool $allowInsert, bool $apply, string $mode): string
     {
         $identity = [
@@ -73,10 +83,10 @@ final class LeagueFixtureRecoveryWriter
             && ($mode !== 'recover' || $status !== 'FT')) {
             return 'skipped';
         }
-        if (in_array($mode, ['round', 'insert'], true) && ($status !== 'FT' || ! filled($round))) {
+        if (in_array($mode, ['round', 'insert', 'pending'], true) && ($status !== 'FT' || ! filled($round))) {
             return 'skipped';
         }
-        if (in_array($mode, ['round', 'insert'], true)
+        if (in_array($mode, ['round', 'insert', 'pending'], true)
             && ! LeagueFixtureCoverage::tableRound($identity['api_league_id'], $round)) {
             return 'conflict';
         }
@@ -148,6 +158,18 @@ final class LeagueFixtureRecoveryWriter
                 $away = $teams['away'];
                 $score = $fixture ? FixtureScore::where('fixture_id', $fixture->id)->lockForUpdate()->first() : null;
                 if ($fixture) {
+                    // FixtureScore declares a public updated_at flag which shadows the database column.
+                    $scoreTime = $score?->getRawOriginal('updated_at');
+                    if ($mode === 'pending') {
+                        $quiet = now('UTC')->subHours(2);
+                        if (! in_array($fixture->status_short, FootballFixtureStatus::PENDING, true)
+                            || ! $fixture->kick_off?->equalTo($kickoff) || $kickoff->gt($quiet)
+                            || $fixture->kick_off->lt(now('UTC')->subDay()) || $fixture->round !== $round
+                            || $fixture->updated_at?->gt($quiet)
+                            || ($scoreTime && CarbonImmutable::parse($scoreTime, 'UTC')->gt($quiet))) {
+                            return 'skipped';
+                        }
+                    }
                     if ($mode === 'recover' && ReviewedFixtures::protects($identity['api_fixture_id'])
                         && (! $fixture->kick_off?->equalTo($kickoff) || ReviewedFixtures::rejects($fixture, $row))) {
                         return 'conflict';
@@ -188,11 +210,11 @@ final class LeagueFixtureRecoveryWriter
                     }
                     $revisit = $mode === 'recover' && in_array($fixture->status_short, self::REVISIT, true)
                         && $fixture->kick_off?->lt(now('UTC')->subDay());
-                    if (! $revisit && ! FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, now('UTC'))) {
+                    if ($mode !== 'pending' && ! $revisit && ! FootballFixtureStatus::isOverdue($fixture->status_short, $fixture->kick_off, now('UTC'))) {
                         return 'skipped';
                     }
                     if ($revisit && ($fixture->updated_at?->gt(now('UTC')->subHours(2))
-                        || ($score?->updated_at && CarbonImmutable::parse($score->updated_at, 'UTC')->gt(now('UTC')->subHours(2))))) {
+                        || ($scoreTime && CarbonImmutable::parse($scoreTime, 'UTC')->gt(now('UTC')->subHours(2))))) {
                         return 'skipped';
                     }
                     // A stale live observation may advance to a verified final. Never erase
@@ -249,7 +271,7 @@ final class LeagueFixtureRecoveryWriter
                 $fixture->fill($fields + ['round' => $round ?: $fixture->round])->save();
                 $score ??= new FixtureScore(['fixture_id' => $fixture->id]);
                 $score->fill($scores);
-                $score->updated_at = now('UTC');
+                $score->setAttribute('updated_at', now('UTC'));
                 $score->save();
                 DB::afterCommit(static function () use ($league) {
                     foreach (['next_matches_league', 'upcoming_fixtures', 'recent_results'] as $key) {

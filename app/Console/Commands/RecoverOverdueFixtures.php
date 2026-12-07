@@ -50,6 +50,11 @@ final class RecoverOverdueFixtures extends Command
                 Log::info('Featured league fixture coverage', ['league' => $id, 'season' => $current] + $report);
             }
             if ($report['status'] === 'gap') {
+                $recent = Fixture::where('league_id', $leagues[$id]->id)->where('season', $current)
+                    ->whereIn('status_short', FootballFixtureStatus::PENDING)
+                    ->whereBetween('kick_off', [now('UTC')->subDay(), now('UTC')->subHours(2)])
+                    ->pluck('api_fixture_id')->all();
+                $this->line("Recent pending candidates $key ".json_encode($recent));
                 $gaps[$key] = 'league-recovery:gap:'.$key.':'.hash('sha256', json_encode($report));
                 if (! Cache::has($gaps[$key]) && ! $groups->has($key)) {
                     $groups->put($key, collect());
@@ -124,7 +129,7 @@ final class RecoverOverdueFixtures extends Command
                         }
                     }
                     try {
-                        $counts['inserted'] = $coverage->reconcile($local, $season, $byId, $writer);
+                        $counts += $coverage->reconcile($local, $season, $byId, $writer);
                         $after = $coverage->inspect($local, $season);
                         $this->line("Coverage after $key ".json_encode($after));
                         if ($after['status'] !== 'complete') {
@@ -139,7 +144,7 @@ final class RecoverOverdueFixtures extends Command
                 }
                 Log::info('League fixture recovery', compact('league', 'season', 'counts'));
                 $this->line("$league/$season ".json_encode($counts));
-                if (! empty($counts['updated']) || ! empty($counts['inserted']) || ! empty($counts['round_updated'])) {
+                if (! empty($counts['updated']) || ! empty($counts['inserted']) || ! empty($counts['round_updated']) || ! empty($counts['pending_finals'])) {
                     app(LeagueStandingsSync::class)->refreshAfterRecovery($league, $season);
                 }
             } catch (ApiFootballBlocked $e) {

@@ -134,23 +134,35 @@ final class LeagueFixtureCoverage
     /** All missing results must reconcile together. A partial, ambiguous or stale response
      * cannot change even the first row in the batch. Re-read under locks after the HTTP call.
      */
-    public function reconcile(League $league, int $season, array $byId, LeagueFixtureRecoveryWriter $writer): int
+    public function reconcile(League $league, int $season, array $byId, LeagueFixtureRecoveryWriter $writer): array
     {
         return DB::transaction(function () use ($league, $season, $byId, $writer) {
             $league = League::whereKey($league->id)->lockForUpdate()->firstOrFail();
             $before = $this->inspect($league, $season, true);
             if ($before['status'] !== 'gap') {
-                return 0;
+                return ['inserted' => 0, 'pending_finals' => []];
             }
             $known = DB::table('fixtures')->where('league_id', $league->id)->where('season', $season)
-                ->lockForUpdate()->get(['api_fixture_id', 'home_team_id', 'away_team_id', 'round'])->keyBy('api_fixture_id');
+                ->lockForUpdate()->get(['api_fixture_id', 'home_team_id', 'away_team_id', 'round', 'status_short'])->keyBy('api_fixture_id');
             $roster = DB::table('standings as s')->join('teams as t', 't.id', '=', 's.team_id')
                 ->where('s.league_id', $league->id)->where('s.season', $season)->pluck('t.id', 't.api_team_id');
             $inserted = 0;
+            $pending = [];
             foreach ($byId as $id => $row) {
                 $round = data_get($row, 'league.round');
-                if ($known->has($id) || data_get($row, 'fixture.status.short') !== 'FT'
+                if (data_get($row, 'fixture.status.short') !== 'FT'
                     || ! is_string($round) || ! self::tableRound((int) $league->api_league_id, $round)) {
+                    continue;
+                }
+                if ($known->has($id)) {
+                    $candidate = $known[$id];
+                    if (in_array($known[$id]->status_short, FootballFixtureStatus::PENDING, true)
+                        && data_get($row, 'fixture.id') === $id
+                        && ! $known->contains(fn ($other) => $other !== $candidate && $other->round === $round
+                            && array_intersect([$candidate->home_team_id, $candidate->away_team_id], [$other->home_team_id, $other->away_team_id]))
+                        && $writer->finishPending($row) === 'updated') {
+                        $pending[] = $id;
+                    }
                     continue;
                 }
                 $home = $roster->get(data_get($row, 'teams.home.id'));
@@ -168,7 +180,7 @@ final class LeagueFixtureCoverage
                 throw new UnexpectedValueException('Candidate results do not reproduce every club record');
             }
 
-            return $inserted;
+            return ['inserted' => $inserted, 'pending_finals' => $pending];
         }, 3);
     }
 }
