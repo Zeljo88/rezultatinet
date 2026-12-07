@@ -80,7 +80,10 @@ class LeagueSummaryTest extends IsolatedSchemaTestCase
             ->assertSee('rel="canonical" href="'.$url.'"', false)
             ->assertSee('"item": "'.$url.'"', false)->assertSeeText('Club alternate spelling');
         $this->assertNull($team->value('slug'));
-        $this->get('/sitemap-teams.xml')->assertOk()->assertSee('<loc>'.$url.'</loc>', false);
+        DB::table('teams')->insert(['id' => 88, 'api_team_id' => 90002, 'name' => 'Former club', 'slug' => 'former-club']);
+        DB::table('fixtures')->insert(['league_id' => $fixture->league_id, 'season' => 2025,
+            'home_team_id' => 88, 'away_team_id' => 2, 'kick_off' => '2025-12-02 18:00:00', 'status_short' => 'FT']);
+        $this->get('/sitemap-teams.xml')->assertOk()->assertSee('<loc>'.$url.'</loc>', false)->assertDontSee('/tim/former-club');
         $this->view('livewire.partials.match-header', [
             'fixture' => $fixture, 'hasScore' => false, 'isLive' => false, 'isHT' => false, 'isFT' => true,
         ])->assertSee('href="'.$url.'"', false);

@@ -181,7 +181,6 @@ Route::get('/sitemap-teams.xml', function () {
 
     // Get league IDs for Balkan countries
     $balkanLeagueIds = \App\Models\League::whereIn('country', $balkanCountries)
-        ->orWhere(fn ($q) => $q->where('country', 'Kosovo')->where('api_league_id', 664))
         ->pluck('id');
 
     // Get league IDs for top5 + cups (by api_league_id)
@@ -198,7 +197,11 @@ Route::get('/sitemap-teams.xml', function () {
         ->flatMap(fn($f) => [$f->home_team_id, $f->away_team_id])
         ->unique();
 
-    $teams = \App\Models\Team::whereIn('id', $teamIds)
+    // Keep existing destinations. Add Kosovo clubs from the current table only,
+    // since historical opponents may have no current domestic summary.
+    $kosovo = \App\Models\Standing::whereHas('league', fn ($q) => $q->where('api_league_id', 664))
+        ->where('season', \App\Support\ScorerBoards::season())->where('played', '>', 0)->pluck('team_id');
+    $teams = \App\Models\Team::whereIn('id', $teamIds->merge($kosovo)->unique())
         ->get(['id', 'api_team_id', 'slug']);
 
     $urls = \App\Support\ClubRoute::slugs($teams)->unique()->map(fn($slug) => [
