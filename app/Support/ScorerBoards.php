@@ -23,7 +23,7 @@ final class ScorerBoards
 
     public static function isPartial(array $board): bool
     {
-        return count($board['rows']) < self::BOARD_SIZE;
+        return !empty($board['interim']) || count($board['rows']) < self::BOARD_SIZE;
     }
 
     public static function season(): int
@@ -51,7 +51,7 @@ final class ScorerBoards
         $leagues = [];
         foreach (self::leagues() as $slug => $league) {
             $boards = array_filter([
-                'goals' => self::read($slug, $year),
+                'goals' => self::displayGoals($slug, $year),
                 'assists' => self::read($slug, $year, 'assists'),
             ]);
             if ($boards) {
@@ -59,6 +59,12 @@ final class ScorerBoards
             }
         }
         return $leagues;
+    }
+
+    public static function displayGoals(string $slug, int $season): ?array
+    {
+        $board = self::read($slug, $season);
+        return $board && $slug === 'hnl' ? HnlScorerUpdates::apply($board, $season) : $board;
     }
 
     public static function path(string $file): string
@@ -115,6 +121,10 @@ final class ScorerBoards
             $last = $value;
             if ($value > 0) {
                 $rows[] = compact('rank', 'name', 'club', 'value');
+                if ($slug === 'hnl' && $metric === 'goals' && is_string($player['firstname'] ?? null)
+                    && is_string($player['lastname'] ?? null)) {
+                    $rows[array_key_last($rows)]['fullName'] = trim($player['firstname'].' '.$player['lastname']);
+                }
             }
         }
         if (!$rows || count($rows) < count(self::read($slug, $season, $metric)['rows'] ?? [])) {

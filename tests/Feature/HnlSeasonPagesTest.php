@@ -249,6 +249,42 @@ class HnlSeasonPagesTest extends IsolatedSchemaTestCase
         $this->get('/strijelci')->assertSee('noindex, follow')->assertDontSee('Player 1')->assertDontSee('Dion Drena Beljo');
     }
 
+    public function test_hnl_goals_between_rankings_are_recomputed_only_from_reconciled_later_finals(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        DB::statement('CREATE TABLE fixture_events (id INTEGER PRIMARY KEY, fixture_id INTEGER, team_id INTEGER, player_name TEXT, type TEXT, detail TEXT)');
+        DB::table('teams')->where('id', 2)->update(['name' => 'Dinamo Zagreb']);
+        $boards = \App\Support\ScorerBoards::class;
+        $path = $boards::path('2026/hnl-goals.json');
+        \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($path));
+        $base = ['fetched' => '2026-11-29T16:15:02Z', 'rows' => [
+            ['rank' => 1, 'name' => 'Other', 'club' => 'Rijeka', 'value' => 15],
+            ['rank' => 2, 'name' => 'D. Beljo', 'club' => 'Dinamo Zagreb', 'value' => 14],
+        ]];
+        file_put_contents($path, json_encode($base));
+        foreach ([['28', 'FT'], ['29', 'FT'], ['30', 'LIVE']] as [$day, $status]) {
+            $id = $this->fixture(2026, "2026-11-$day 17:00:00", $status);
+            DB::table('fixture_scores')->insert(['fixture_id' => $id, 'goals_home' => 0, 'goals_away' => 3]);
+            foreach (['Normal Goal', 'Penalty', 'Own Goal', 'Missed Penalty'] as $detail) {
+                DB::table('fixture_events')->insert(['fixture_id' => $id, 'team_id' => 2,
+                    'player_name' => 'Dion Drena Beljo', 'type' => 'Goal', 'detail' => $detail]);
+            }
+        }
+        foreach (['/liga/hnl/strijelci', '/strijelci'] as $url) {
+            $this->get($url)->assertOk()->assertSee('Privremeni pregled')->assertSeeInOrder(['D. Beljo', '>16<', 'Other'], false);
+        }
+        $this->assertSame($base, $boards::read('hnl', 2026));
+        DB::table('fixture_scores')->update(['goals_away' => 4]);
+        $pending = $boards::displayGoals('hnl', 2026);
+        $this->assertTrue($pending['pendingGoals']);
+        $this->assertSame(14, $pending['rows'][1]['value']);
+        DB::table('fixture_scores')->update(['goals_away' => 3]);
+        $base['fetched'] = '2026-11-30T12:00:00Z';
+        $base['rows'][1]['value'] = 16;
+        file_put_contents($path, json_encode($base));
+        $this->assertSame($base, $boards::displayGoals('hnl', 2026));
+    }
+
     public function test_club_summary_uses_confirmed_current_hnl_fixtures_and_keeps_all_competitions(): void
     {
         $this->standing(2026, 2, [2, 14, 10, 1, 3, 26, 14, 12, 31]);
