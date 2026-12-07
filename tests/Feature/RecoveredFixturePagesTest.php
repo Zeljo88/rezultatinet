@@ -47,6 +47,54 @@ class RecoveredFixturePagesTest extends IsolatedSchemaTestCase
         ]);
     }
 
+    public function test_match_context_links_the_exact_round_and_only_verified_current_competition_data(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $board = \App\Support\ScorerBoards::path('2026/prva-liga-rs-goals.json');
+        \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($board));
+        file_put_contents($board, json_encode(['fetched' => now()->toIso8601String(), 'rows' => [
+            ['club' => 'Leotar', 'name' => 'Verified scorer', 'value' => 8],
+            ['club' => 'Other', 'name' => 'Unrelated scorer', 'value' => 5],
+        ]]));
+        foreach (range(1, 14) as $i) {
+            DB::table('standings')->insert(['league_id' => 317, 'season' => 2026,
+                'team_id' => $i, 'rank' => $i, 'points' => 33 - $i, 'played' => 17]);
+        }
+        $old = $this->fixture(210, 317, '2025-11-01 15:00:00', 'FT', 2025);
+        $previous = $this->fixture(211, 317, '2026-11-20 15:00:00', 'FT');
+        DB::table('fixtures')->where('id', $previous)->update(['home_team_id' => 2, 'away_team_id' => 1]);
+        $match = $this->fixture(212, 317, '2026-11-27 15:00:00', 'FT');
+        $later = $this->fixture(213, 317, '2026-12-02 15:00:00', 'FT');
+        $this->fixture(214, 317, '2026-12-03 15:00:00', 'FT'); // Missing scores.
+        $this->fixture(215, 317, '2026-12-06 15:00:00', 'PST');
+        $next = $this->fixture(216, 317, '2026-12-07 15:00:00');
+        DB::table('fixtures')->where('id', $next)->update(['round' => 'RS - 18']);
+        foreach ([$old, $previous, $match, $later] as $id) {
+            DB::table('fixture_scores')->insert(['fixture_id' => $id, 'goals_home' => 0, 'goals_away' => 2]);
+        }
+
+        $path = '/utakmica/leotar-vs-omarska-27-11-2026';
+        $this->get($path)->assertOk()
+            ->assertSee('prikaz=rezultati&amp;kolo=17', false)
+            ->assertSee('1. mjesto · Bodovi 32 · Odigrano 17')
+            ->assertSee('Verified scorer')->assertDontSee('Unrelated scorer')
+            ->assertSee('data-match-previous href="/utakmica/omarska-vs-leotar-20-11-2026"', false)
+            ->assertSee('data-match-next href="/utakmica/leotar-vs-omarska-07-12-2026"', false)
+            ->assertDontSee('data-match-form href="/utakmica/leotar-vs-omarska-03-12-2026"', false);
+        Livewire::test(\App\Livewire\MatchDetail::class, ['slug' => basename($path)])
+            ->assertSet('h2h.0.id', $previous)->assertSet('h2h.0.same_home', false)
+            ->assertSet('h2h.1.id', $old)->call('setTab', 'h2h')->assertSee('Omarska');
+        $this->get('/utakmica/leotar-vs-omarska-01-11-2025')->assertOk()
+            ->assertDontSee('data-match-round')->assertDontSee('data-match-standing')->assertDontSee('Verified scorer');
+
+        DB::table('standings')->where('rank', 14)->delete();
+        DB::table('teams')->insert(['id' => 99, 'name' => 'Leotar', 'slug' => 'other-leotar']);
+        $this->get('/utakmica/leotar-vs-omarska-07-12-2026')->assertOk()
+            ->assertSee('/raspored?kolo=18')->assertSee('16:00 po zagrebačkom vremenu')
+            ->assertDontSee('data-match-standing')->assertDontSee('Verified scorer')->assertDontSee('data-match-next');
+        Http::assertNothingSent();
+    }
+
     public function test_date_only_matches_show_the_day_without_a_placeholder_clock_and_keep_old_links(): void
     {
         DB::table('leagues')->insert(['id'=>287,'api_league_id'=>287,'name'=>'Prva liga Srbije','current_season'=>2026]);

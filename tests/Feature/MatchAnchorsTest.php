@@ -21,6 +21,7 @@ class MatchAnchorsTest extends MatchTimeUiTest
     protected function setUp(): void
     {
         parent::setUp();
+        DB::statement('CREATE TABLE standings (id INTEGER PRIMARY KEY, league_id INTEGER, season INTEGER, team_id INTEGER, rank INTEGER, played INTEGER, points INTEGER)');
         Schema::create('fixture_polls', function (Blueprint $table): void {
             $table->id();
             $table->unsignedBigInteger('fixture_id');

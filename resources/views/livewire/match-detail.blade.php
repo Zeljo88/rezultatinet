@@ -61,7 +61,7 @@
     </div>
     @endif
     {{-- Share buttons --}}
-    <div class="flex items-center justify-center gap-3 mt-4 mb-2">
+    <div class="flex flex-wrap items-center justify-center gap-3 mt-4 mb-2">
         @php
             $matchTitle = \App\Support\CompetitionNames::side($fixture, 'home') . ' ' . ($hasScore ? $scoreHome . ' - ' . $scoreAway : 'vs') . ' ' . \App\Support\CompetitionNames::side($fixture, 'away');
             $matchUrl = urlencode($canonicalUrl);
@@ -417,9 +417,10 @@
 
                 {{-- H2H summary --}}
                 @php
-                    $homeWins = collect($h2h)->filter(fn($m) => $m['score_home'] > $m['score_away'])->count();
-                    $awayWins = collect($h2h)->filter(fn($m) => $m['score_away'] > $m['score_home'])->count();
                     $draws    = collect($h2h)->filter(fn($m) => $m['score_home'] === $m['score_away'])->count();
+                    $homeWins = collect($h2h)->filter(fn($m) => ($m['same_home'] ?? true)
+                        ? $m['score_home'] > $m['score_away'] : $m['score_away'] > $m['score_home'])->count();
+                    $awayWins = count($h2h) - $draws - $homeWins;
                 @endphp
                 <div class="mt-4 flex justify-around text-center border-t border-[#2a2a2a] pt-4">
                     <div>
@@ -439,6 +440,10 @@
         </div>
     @endif
 
+
+    @if(!empty($leagueContext) && ($leagueContext['summary'] || $leagueContext['sides'] || $h2h))
+        @include('livewire.partials.match-league-context')
+    @endif
 
     {{-- Venue --}}
     @if($fixture->venue_name)
