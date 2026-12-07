@@ -104,6 +104,96 @@ class LeagueFixtureRecoveryWriterTest extends IsolatedSchemaTestCase
             'results' => count($rows), 'response' => $rows])]);
     }
 
+    private function recentPending(int $hours = 16, string $status = 'NS'): array
+    {
+        $this->roster();
+        $this->pending($status);
+        $date = now('UTC')->subHours($hours)->toDateTimeString();
+        $row = $this->row('FT', $date);
+        $row['league'] = ['id' => 210, 'season' => 2026, 'round' => 'Regular Season - 1'];
+        DB::table('fixtures')->update(['kick_off' => $date, 'round' => $row['league']['round']]);
+
+        return $row;
+    }
+
+    public function test_recent_pending_final_uses_one_existing_gap_request_and_preserves_identity_on_replay(): void
+    {
+        $row = $this->recentPending();
+        $this->feed([$row]);
+        $this->artisan('fixtures:recover-overdue')->expectsOutput('Recent pending candidates 210:2026 [123]')->assertSuccessful();
+        Http::assertNothingSent();
+        $this->assertSame('skipped', $this->writer->recover($row));
+        $this->artisan('fixtures:recover-overdue --apply')->assertSuccessful();
+        $this->assertDatabaseHas('fixtures', ['id' => 17, 'api_fixture_id' => 123, 'status_short' => 'FT']);
+        $this->assertDatabaseHas('fixture_scores', ['id' => 19, 'fixture_id' => 17, 'goals_home' => 2, 'goals_away' => 0]);
+        $this->artisan('fixtures:recover-overdue --apply')->expectsOutput('Eligible batches: 0')->assertSuccessful();
+        Http::assertSentCount(1);
+    }
+
+    public function test_exact_day_boundary_accepts_verified_tbd(): void
+    {
+        $row = $this->recentPending(24, 'TBD');
+        $this->feed([$row]);
+        $this->artisan('fixtures:recover-overdue --apply')->assertSuccessful();
+        $this->assertDatabaseHas('fixtures', ['id' => 17, 'status_short' => 'FT']);
+    }
+
+    public function test_failed_early_match_retries_through_normal_overdue_group_despite_gap_cooldown(): void
+    {
+        $row = $this->recentPending();
+        $wrong = $row;
+        $wrong['teams']['home']['id'] = 103;
+        $quota = $this->mock(ApiFootballQuotaStore::class);
+        $quota->expects('reserve')->twice()->andReturn(['allowed' => true]);
+        $quota->allows('record');
+        Http::preventStrayRequests();
+        $envelope = fn ($r) => ['errors' => [], 'paging' => ['current' => 1, 'total' => 1], 'results' => 1, 'response' => [$r]];
+        Http::fake(['*/fixtures*' => Http::sequence()->push($envelope($wrong))->push($envelope($row))]);
+        $this->artisan('fixtures:recover-overdue --apply')->assertFailed();
+        $this->assertDatabaseHas('fixtures', ['id' => 17, 'status_short' => 'NS']);
+        $this->travel(1)->days();
+        $this->artisan('fixtures:recover-overdue --apply')->assertSuccessful();
+        $this->assertDatabaseHas('fixtures', ['id' => 17, 'status_short' => 'FT']);
+        Http::assertSentCount(2);
+    }
+
+    public function test_mixed_pending_and_missing_batch_rolls_back_when_any_club_disagrees(): void
+    {
+        $row = $this->recentPending();
+        $other = $row;
+        $other['fixture']['id'] = 124;
+        $other['teams']['home']['id'] = 103;
+        $other['teams']['away']['id'] = 104;
+        $this->feed([$row, $other]);
+        $this->artisan('fixtures:recover-overdue --apply')->assertFailed();
+        $this->assertDatabaseMissing('fixtures', ['api_fixture_id' => 124]);
+        $this->assertDatabaseHas('fixtures', ['id' => 17, 'status_short' => 'NS']);
+        $this->assertDatabaseHas('fixture_scores', ['id' => 19, 'goals_home' => null]);
+    }
+
+    public function test_early_path_rechecks_state_and_never_mistakes_a_changed_or_active_match_for_a_final(): void
+    {
+        $row = $this->recentPending();
+        foreach (['PST', 'AWD', 'LIVE', 'FT'] as $status) {
+            DB::table('fixtures')->update(['status_short' => $status]);
+            $this->assertNotSame('updated', DB::transaction(fn () => $this->writer->finishPending($row)));
+        }
+        DB::table('fixtures')->update(['status_short' => 'NS']);
+        foreach (['fixture.status.short' => 'AWD', 'league.round' => 'Regular Season - 2', 'teams.away.id' => 103] as $field => $value) {
+            $changed = $row;
+            data_set($changed, $field, $value);
+            $this->assertNotSame('updated', DB::transaction(fn () => $this->writer->finishPending($changed)));
+        }
+        foreach (['fixtures', 'fixture_scores'] as $table) {
+            DB::table($table)->update(['updated_at' => now()]);
+            $this->assertSame('skipped', DB::transaction(fn () => $this->writer->finishPending($row)), $table);
+            DB::table($table)->update(['updated_at' => null]);
+        }
+        DB::table('fixtures')->update(['kick_off' => now()->subHours(15)]);
+        $this->assertSame('skipped', DB::transaction(fn () => $this->writer->finishPending($row)));
+        $this->assertDatabaseHas('fixtures', ['id' => 17, 'status_short' => 'NS']);
+    }
+
     public function test_standings_gap_without_pending_imports_only_the_missing_result_and_replay_costs_nothing(): void
     {
         $this->roster();
