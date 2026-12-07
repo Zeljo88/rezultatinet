@@ -19,7 +19,7 @@ use App\Livewire\BlogPost;
 use App\Livewire\BalkanPlayers;
 use App\Livewire\PlayerProfile;
 use App\Livewire\RefereeStats;
-use App\Livewire\LeagueSchedule;
+use App\Support\LeagueSchedulePage;
 use App\Livewire\LeagueScorers;
 
 Route::get('/', fn() => view('home', ['sport' => 'football', 'initialTab' => 'live']));
@@ -59,7 +59,7 @@ Route::get('/liga/{slug}/tablica', fn (string $slug) => redirect()->route(
     ['slug' => $slug],
     301,
 ))->where('slug', SitemapLeaguePolicy::routePattern())->name('league.table');
-Route::get('/liga/{slug}/raspored',  LeagueSchedule::class)->name('league.schedule');
+Route::get('/liga/{slug}/raspored', fn (string $slug) => (new LeagueSchedulePage())->show($slug))->name('league.schedule');
 Route::get('/liga/{slug}/strijelci', LeagueScorers::class)->name('league.scorers');
 Route::get('/tablica/{slug}', fn (string $slug) => redirect()->route(
     'league.page',

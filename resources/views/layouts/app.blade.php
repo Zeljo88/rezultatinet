@@ -104,7 +104,7 @@
     </script>
     @endverbatim
     @foreach($schemaBlocks as $schemaBlock)
-    <script type="application/ld+json">
+    <script type="application/ld+json"@if(!empty($roundPage)) data-round-schema @endif>
     {!! $schemaBlock !!}
     </script>
     @endforeach

@@ -15,6 +15,8 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // A round fragment must never receive an offline document or stale scores.
+  if (new URL(e.request.url).searchParams.has('_round')) return;
   e.respondWith(
     fetch(e.request)
       .then(res => {
