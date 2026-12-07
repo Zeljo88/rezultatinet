@@ -1,12 +1,16 @@
 {{-- Match header --}}
-<div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 mb-4">
+<div class="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-3 sm:p-6 mb-4">
     <div class="text-center text-xs text-gray-500 mb-4">
         @if(!empty($hubSlug))
             <a href="{{ route('league.page', $hubSlug) }}" class="text-[#CCFF00] hover:underline">{{ $fixture->league->name }}</a>
         @else
             {{ $fixture->league?->name }}
         @endif
-        &bull; {{ $fixture->round }}
+        @if(!empty($leagueContext['round']))
+            · <a data-match-round href="{{ $leagueContext['round']['url'] }}" class="text-[#CCFF00] hover:underline">{{ $isFT ? 'Rezultati' : 'Raspored' }} · {{ $leagueContext['round']['label'] }}</a>
+        @elseif(filled($fixture->round))
+            &bull; {{ $fixture->round }}
+        @endif
         @if(!empty($scheduleSlug))
             · <a href="{{ route('league.schedule', $scheduleSlug) }}" class="text-[#CCFF00] hover:underline">Raspored lige</a>
         @endif
@@ -19,8 +23,8 @@
             ? route('team.page', ['slug' => $fixture->awayTeam->slug])
             : null;
     @endphp
-    <h1 class="flex items-center justify-between gap-4">
-        <span class="flex-1 text-center">
+    <h1 class="flex items-center justify-between gap-2 sm:gap-4">
+        <span class="min-w-0 flex-1 text-center [overflow-wrap:anywhere]">
             @if($fixture->homeTeam->logo_url)
                 <img src="{{ $fixture->homeTeam->logo_url }}" class="w-16 h-16 mx-auto mb-2 object-contain" alt="{{ $fixture->homeTeam->name }}" loading="lazy">
             @endif
@@ -30,7 +34,7 @@
                 <span class="font-bold text-white text-lg">{{ $fixture->homeTeam->name }}</span>
             @endif
         </span>
-        <span class="text-center min-w-[120px]">
+        <span class="text-center min-w-[88px] sm:min-w-[120px]">
             @if($hasScore)
                 <span class="block text-5xl font-black {{ $isLive ? 'text-[#CCFF00]' : 'text-white' }}">
                     <span id="score-home">{{ $scoreHome }}</span><span class="text-gray-500 text-3xl mx-1">-</span><span id="score-away">{{ $scoreAway }}</span>
@@ -55,7 +59,7 @@
                 @endif
             </span>
         </span>
-        <span class="flex-1 text-center">
+        <span class="min-w-0 flex-1 text-center [overflow-wrap:anywhere]">
             @if($fixture->awayTeam->logo_url)
                 <img src="{{ $fixture->awayTeam->logo_url }}" class="w-16 h-16 mx-auto mb-2 object-contain" alt="{{ $fixture->awayTeam->name }}" loading="lazy">
             @endif

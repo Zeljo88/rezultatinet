@@ -8,6 +8,7 @@ use App\Models\Fixture;
 use App\Models\FixtureLineup;
 use App\Support\FootballFixtureStatus;
 use App\Support\MatchRoute;
+use App\Support\MatchLeagueContext;
 use App\Support\SportsEventStatus;
 use Illuminate\Http\RedirectResponse;
 use Livewire\Component;
@@ -93,6 +94,10 @@ class MatchDetail extends Component
                 });
             })
             ->whereIn('status_short', ['FT','AET','PEN'])
+            ->where('kick_off', '<', $this->fixture->kick_off)
+            ->where('kick_off', '<=', now())
+            ->whereHas('score', fn ($q) => $q->whereRaw('COALESCE(home_fulltime, goals_home) IS NOT NULL')
+                ->whereRaw('COALESCE(away_fulltime, goals_away) IS NOT NULL'))
             ->where('id', '!=', $this->fixture->id)
             ->orderBy('kick_off', 'desc')
             ->take(6)
@@ -104,6 +109,7 @@ class MatchDetail extends Component
             'kick_off'       => $f->kick_off,
             'league_name'    => $f->league?->name,
             'home_team_name' => CompetitionNames::side($f, 'home'),
+            'same_home'      => (int) $f->home_team_id === (int) $homeId,
             'home_team_logo' => $f->homeTeam?->logo_url,
             'away_team_name' => CompetitionNames::side($f, 'away'),
             'away_team_logo' => $f->awayTeam?->logo_url,
@@ -266,7 +272,9 @@ class MatchDetail extends Component
 
         $slug = \App\Support\LeagueRoute::slugFor($this->fixture->league);
         $hubSlug = $slug && \App\Support\LeagueRoute::hasHub($slug) ? $slug : null;
+        $leagueContext = MatchLeagueContext::forFixture($this->fixture, $hubSlug);
         return view('livewire.match-detail', [
+            'leagueContext' => $leagueContext,
             'hubSlug' => $hubSlug,
             'scheduleSlug' => $slug && \App\Support\LeagueRoute::hasSchedule($slug) ? $slug : null,
             'canonicalUrl' => $canonicalUrl,
