@@ -1,5 +1,9 @@
 @php($partial = \App\Support\ScorerBoards::isPartial($board))
-@if($partial)
+@if(!empty($board['interim']))
+    <p class="px-4 py-3 text-sm text-gray-300">Privremeni pregled. Igračima s posljednje ljestvice pribrajamo potvrđene golove iz završenih utakmica. Novi strijelci i nepovezani golovi čekaju sljedeću ljestvicu.
+        @if(!empty($board['pendingGoals']))Za neke utakmice još nemamo potpune podatke o golovima.@endif
+    </p>
+@elseif($partial)
     <p class="px-4 py-3 text-sm text-gray-300">Podaci su djelomični. Prikazani su samo igrači za koje imamo podatke o {{ $metric === 'assists' ? 'asistencijama' : 'golovima' }}.</p>
 @endif
 <table class="w-full text-sm text-left">

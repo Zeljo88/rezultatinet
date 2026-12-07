@@ -7,6 +7,8 @@ use App\Models\Standing;
 use App\Models\Team;
 use App\Support\FootballFixtureStatus;
 use App\Support\CompetitionNames;
+use App\Services\LeagueStandingsSync;
+use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
 use Illuminate\Database\Eloquent\Builder;
@@ -56,18 +58,41 @@ class TeamPage extends Component
             ->where(fn ($query) => $query->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId));
     }
 
-    private function hnlSummary(): ?array
+    private function leagueSummary(): ?array
     {
-        $league = League::where('api_league_id', 210)->first();
+        // Use the domestic competition even when a club also plays in Europe.
+        $slug = match ((int) $this->team->api_team_id) {
+            548, 727 => 'la-liga', // Real Sociedad, Osasuna
+            160 => 'bundesliga', // SC Freiburg
+            default => 'hnl',
+        };
+        $providerId = LeagueRoute::id($slug);
+        $league = League::where('api_league_id', $providerId)->first();
         $season = $league ? LeagueSeason::recentStart($league) : null;
         if ($season === null) {
             return null;
         }
 
-        $standing = Standing::where('league_id', $league->id)->where('season', $season)
-            ->where('team_id', $this->team->id)->first();
+        $rows = Standing::where('league_id', $league->id)->where('season', $season);
+        if ($slug !== 'hnl' && (clone $rows)->count() !== LeagueStandingsSync::CLUB_COUNTS[$providerId]) {
+            return null;
+        }
+        $standing = $rows->where('team_id', $this->team->id)->first();
         if (! $standing) {
             return null;
+        }
+
+        $label = LeagueSeason::format($season);
+        $summary = [
+            'slug' => $slug,
+            'name' => $league->name,
+            'season' => $label,
+            'standing' => $standing,
+            'table_url' => route('league.page', ['slug' => $slug]).'#tablica'
+                .($slug === 'hnl' ? '-'.str_replace('/', '-', $label) : ''),
+        ];
+        if ($slug !== 'hnl') {
+            return $summary;
         }
 
         $now = now();
@@ -81,12 +106,8 @@ class TeamPage extends Component
                 ->whereRaw('COALESCE(away_fulltime, goals_away) IS NOT NULL'))
             ->orderByDesc('kick_off')->orderByDesc('id')->limit(5)->get();
         $paths = MatchRoute::pathsFor($results);
-        $label = LeagueSeason::format($season);
 
-        return [
-            'season' => $label,
-            'standing' => $standing,
-            'table_url' => route('league.page', ['slug' => 'hnl']).'#tablica-'.str_replace('/', '-', $label),
+        return $summary + [
             'next' => $next ? $this->mapFixture($next) : null,
             'results' => $results->map(fn (Fixture $fixture) => $this->mapFixture($fixture) + [
                 'match_url' => $paths->get($fixture->id),
@@ -151,7 +172,7 @@ class TeamPage extends Component
             json_encode($breadcrumb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT),
         ];
 
-        return view('livewire.team-page', ['hnl' => $this->hnlSummary(), 'teamName' => $teamName])
+        return view('livewire.team-page', ['summary' => $this->leagueSummary(), 'teamName' => $teamName])
             ->layout('layouts.app', [
                 'metaTitle'       => $metaTitle,
                 'metaDescription' => $metaDescription,

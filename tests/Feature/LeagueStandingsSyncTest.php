@@ -79,6 +79,47 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
             'response' => [['league' => ['id' => $league, 'season' => 2026, 'standings' => [$rows]]]]];
     }
 
+    public static function pilotClubs(): array
+    {
+        return [
+            [548, 'real-sociedad', 140, 'la-liga', 'La Liga', 20],
+            [727, 'osasuna', 140, 'la-liga', 'La Liga', 20],
+            [160, 'sc-freiburg', 78, 'bundesliga', 'Bundesliga', 18],
+        ];
+    }
+
+    #[DataProvider('pilotClubs')]
+    public function test_club_page_shows_only_the_complete_current_domestic_table(
+        int $club, string $slug, int $league, string $hub, string $name, int $count
+    ): void {
+        DB::table('leagues')->where('id', 6)->update(['api_league_id' => $league, 'name' => $name]);
+        DB::table('leagues')->insert(['id' => 60, 'api_league_id' => 3, 'name' => 'Europa League']);
+        DB::table('teams')->where('id', 1)->update(['api_team_id' => $club, 'slug' => $slug]);
+        foreach (range(1, $count) as $id) {
+            if ($id > 10) {
+                DB::table('teams')->insert(['id' => $id, 'api_team_id' => 900 + $id, 'name' => "Team $id"]);
+            }
+            foreach ([2025, 2026, 2027] as $season) {
+                DB::table('standings')->updateOrInsert(
+                    ['league_id' => 6, 'team_id' => $id, 'season' => $season],
+                    ['rank' => $id, 'points' => $season === 2026 ? 34 - $id : 0, 'played' => 14],
+                );
+            }
+        }
+
+        $this->get('/tim/'.$slug)->assertOk()->assertSeeText($name.' 2026/27')
+            ->assertSeeText('1. mjesto · Bodovi 33 · Odigrano 14')
+            ->assertSee('href="'.url('/liga/'.$hub).'#tablica"', false)
+            ->assertDontSee('Sljedeća utakmica HNL-a');
+        \Livewire\Livewire::flushState();
+        $this->get('/tim/klub-2')->assertOk()->assertDontSee('id="liga-klub"', false);
+
+        DB::table('standings')->where(['league_id' => 6, 'season' => 2026, 'team_id' => 2])->delete();
+        \Livewire\Livewire::flushState();
+        $this->get('/tim/'.$slug)->assertOk()->assertDontSee('id="liga-klub"', false);
+        Http::assertNothingSent();
+    }
+
     private function snapshot(): array
     {
         return DB::table('standings')->orderBy('id')->get()->all();

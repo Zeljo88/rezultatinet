@@ -14,13 +14,13 @@
         </div>
     </div>
 
-    @if($hnl ?? null)
+    @if(($summary['slug'] ?? null) === 'hnl')
         <section aria-labelledby="hnl-klub" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
-            <h2 id="hnl-klub" class="text-lg font-bold text-white">HNL {{ $hnl['season'] }}</h2>
+            <h2 id="hnl-klub" class="text-lg font-bold text-white">HNL {{ $summary['season'] }}</h2>
             <div class="grid gap-4 sm:grid-cols-2 my-4">
                 <div>
                     <h3 class="text-sm font-semibold text-gray-300 mb-1">Sljedeća utakmica HNL-a</h3>
-                    @if($next = $hnl['next'])
+                    @if($next = $summary['next'])
                         @php
                             $kickoff = \App\Support\MatchTime::local($next['kick_off']);
                         @endphp
@@ -32,13 +32,12 @@
                 </div>
                 <div>
                     <h3 class="text-sm font-semibold text-gray-300 mb-1">Poredak u HNL-u</h3>
-                    <p class="text-sm text-white">{{ $hnl['standing']->rank }}. mjesto · Bodovi {{ $hnl['standing']->points }} · Odigrano {{ $hnl['standing']->played }}</p>
-                    <a href="{{ $hnl['table_url'] }}" class="text-sm text-[#CCFF00] hover:underline">Cijela tablica HNL-a</a>
+                    @include('partials.club-standing', ['linkText' => 'Cijela tablica HNL-a'])
                 </div>
             </div>
             <h3 class="text-sm font-semibold text-gray-300 mb-1">Posljednjih pet rezultata u HNL-u</h3>
             <ul class="divide-y divide-[#2a2a2a]">
-                @forelse($hnl['results'] as $result)
+                @forelse($summary['results'] as $result)
                     @php
                         $kickoff = \App\Support\MatchTime::local($result['kick_off']);
                     @endphp
@@ -52,6 +51,12 @@
                     <li class="text-sm text-gray-400 py-2">Još nema dostupnih rezultata HNL-a za ovu sezonu.</li>
                 @endforelse
             </ul>
+        </section>
+        <h2 class="text-lg font-bold text-white mb-3">Sva natjecanja</h2>
+    @elseif($summary ?? null)
+        <section aria-labelledby="liga-klub" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
+            <h2 id="liga-klub" class="text-lg font-bold text-white mb-1">{{ $summary['name'] }} {{ $summary['season'] }}</h2>
+            @include('partials.club-standing', ['linkText' => 'Cijela tablica'])
         </section>
         <h2 class="text-lg font-bold text-white mb-3">Sva natjecanja</h2>
     @endif

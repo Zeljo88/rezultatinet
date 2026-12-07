@@ -51,7 +51,7 @@ class LeagueScorers extends Component
         $leagueName  = LeagueRoute::title($this->slug, $this->league->name);
         $start       = LeagueScorerData::season($this->slug, $this->league);
         $season      = LeagueSeason::format($start);
-        $board       = ScorerBoards::read($this->slug, ScorerBoards::season());
+        $board       = ScorerBoards::displayGoals($this->slug, ScorerBoards::season());
         $metaTitle   = "{$leagueName} {$season} Strijelci — Lista Strijelaca | rezultati.net";
         $metaDescription = "Top strijelci {$leagueName} {$season}. Golovi i poredak strijelaca na rezultati.net.";
         if (!$board) {
