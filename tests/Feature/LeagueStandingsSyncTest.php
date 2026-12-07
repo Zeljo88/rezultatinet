@@ -108,15 +108,79 @@ class LeagueStandingsSyncTest extends IsolatedSchemaTestCase
         }
 
         $this->get('/tim/'.$slug)->assertOk()->assertSeeText($name.' 2026/27')
+            ->assertSee('rezultati, raspored i poredak | '.$name.' 2026/27')
             ->assertSeeText('1. mjesto · Bodovi 33 · Odigrano 14')
             ->assertSee('href="'.url('/liga/'.$hub).'#tablica"', false)
             ->assertDontSee('Sljedeća utakmica HNL-a');
         \Livewire\Livewire::flushState();
-        $this->get('/tim/klub-2')->assertOk()->assertDontSee('id="liga-klub"', false);
+        $this->get('/tim/klub-2')->assertOk()->assertSee('id="liga-klub"', false)
+            ->assertSeeText('2. mjesto · Bodovi 32 · Odigrano 14')
+            ->assertSee('href="'.url('/liga/'.$hub.'/raspored').'"', false)
+            ->assertDontSee('data-club-venues', false);
 
         DB::table('standings')->where(['league_id' => 6, 'season' => 2026, 'team_id' => 2])->delete();
         \Livewire\Livewire::flushState();
         $this->get('/tim/'.$slug)->assertOk()->assertDontSee('id="liga-klub"', false);
+        Http::assertNothingSent();
+    }
+
+    public function test_domestic_summary_reconciles_venue_records_and_links_known_club_scorers(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        foreach (range(1, 10) as $id) {
+            DB::table('standings')->insert(['league_id' => 6, 'team_id' => $id, 'season' => 2026,
+                'rank' => $id, 'points' => 4, 'played' => 2, 'win' => 1, 'draw' => 1,
+                'goals_for' => 3, 'goals_against' => 1]);
+        }
+        $home = DB::table('fixtures')->where(['league_id' => 6, 'season' => 2026, 'home_team_id' => 1])->value('id');
+        $away = DB::table('fixtures')->insertGetId(['league_id' => 6, 'season' => 2026, 'home_team_id' => 2,
+            'away_team_id' => 1, 'kick_off' => '2026-12-20 15:00:00', 'status_short' => 'FT']);
+        DB::table('fixture_scores')->insert([
+            ['fixture_id' => $home, 'home_fulltime' => 2, 'away_fulltime' => 0],
+            ['fixture_id' => $away, 'home_fulltime' => 1, 'away_fulltime' => 1],
+        ]);
+        foreach (['TBD' => 9, 'PST' => 10, 'NS' => 11] as $status => $day) {
+            DB::table('fixtures')->insert(['league_id' => 6, 'season' => 2026, 'home_team_id' => 2, 'away_team_id' => 1,
+                'kick_off' => '2027-01-'.sprintf('%02d', $day).' 14:00:00', 'status_short' => $status]);
+        }
+        \Illuminate\Support\Facades\Storage::disk('local')->put('scorer-boards/2026/premijer-liga-bih-goals.json', json_encode([
+            'fetched' => '2027-01-06T12:00:00Z',
+            'rows' => [
+                ['rank' => 1, 'club' => 'Klub 10', 'name' => 'Drugi igrač', 'value' => 9],
+                ['rank' => 2, 'club' => 'Klub 1', 'name' => 'Naš igrač', 'value' => 7],
+            ],
+        ]));
+        $response = $this->get('/tim/klub-1')->assertOk()
+            ->assertSee('data-club-league="premijer-liga-bih"', false)
+            ->assertSee('2027-01-11T15:00:00+01:00')
+            ->assertSeeInOrder(['>1–1<', '>2–0<'], false)
+            ->assertSee('data-club-venues', false)->assertSee('Naš igrač (7)')->assertDontSee('Drugi igrač')
+            ->assertSee('href="'.url('/liga/premijer-liga-bih/strijelci').'"', false);
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.$response->getContent());
+        $cells = (new \DOMXPath($document))->query('//table[@data-club-venues]/tbody/tr/td');
+        $this->assertSame(['1', '1', '0', '0', '2–0', '1', '0', '1', '0', '1–1'],
+            array_map(fn ($cell) => $cell->textContent, iterator_to_array($cells, false)));
+
+        $standing = DB::table('standings')->where(['league_id' => 6, 'season' => 2026, 'team_id' => 1]);
+        $standing->update(['played' => 3]);
+        DB::table('teams')->insert(['id' => 21, 'name' => 'Klub 1', 'slug' => 'other', 'api_team_id' => 991]);
+        \Livewire\Livewire::flushState();
+        $this->get('/tim/klub-1')->assertOk()->assertSee('data-club-league', false)
+            ->assertDontSee('data-club-venues', false)->assertDontSee('data-club-scorers', false);
+
+        // Stored venue totals still work if the fixture history is incomplete.
+        $standing->update([
+            'lose' => 1, 'goals_against' => 2, 'home_played' => 1, 'home_win' => 1, 'home_goals_for' => 2,
+            'away_played' => 2, 'away_draw' => 1, 'away_lose' => 1, 'away_goals_for' => 1, 'away_goals_against' => 2,
+        ]);
+        \Livewire\Livewire::flushState();
+        $this->get('/tim/klub-1')->assertOk()->assertSee('data-club-venues', false);
+
+        // Two possible domestic memberships cannot identify the club's current table.
+        DB::table('leagues')->insert(['id' => 60, 'api_league_id' => 140, 'name' => 'La Liga']);
+        \Livewire\Livewire::flushState();
+        $this->get('/tim/klub-1')->assertOk()->assertDontSee('data-club-league', false);
         Http::assertNothingSent();
     }
 

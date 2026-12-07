@@ -16,12 +16,11 @@
         @endif
     </div>
     @php
-        $homeTeamUrl = filled($fixture->homeTeam->slug)
-            ? route('team.page', ['slug' => $fixture->homeTeam->slug])
-            : null;
-        $awayTeamUrl = filled($fixture->awayTeam->slug)
-            ? route('team.page', ['slug' => $fixture->awayTeam->slug])
-            : null;
+        $clubs = \App\Support\ClubRoute::slugs([$fixture->homeTeam, $fixture->awayTeam]);
+        $home = $clubs->get($fixture->home_team_id);
+        $away = $clubs->get($fixture->away_team_id);
+        $homeTeamUrl = $home ? route('team.page', ['slug' => $home]) : null;
+        $awayTeamUrl = $away ? route('team.page', ['slug' => $away]) : null;
     @endphp
     <h1 class="flex items-center justify-between gap-2 sm:gap-4">
         <span class="min-w-0 flex-1 text-center [overflow-wrap:anywhere]">

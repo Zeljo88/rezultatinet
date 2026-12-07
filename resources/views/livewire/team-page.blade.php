@@ -14,49 +14,80 @@
         </div>
     </div>
 
-    @if(($summary['slug'] ?? null) === 'hnl')
-        <section aria-labelledby="hnl-klub" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
-            <h2 id="hnl-klub" class="text-lg font-bold text-white">HNL {{ $summary['season'] }}</h2>
+    @if($summary ?? null)
+        @php
+            $hnl = $summary['slug'] === 'hnl';
+            $heading = $hnl ? 'hnl-klub' : 'liga-klub';
+            $next = $summary['next'];
+        @endphp
+        <section aria-labelledby="{{ $heading }}" data-club-league="{{ $summary['slug'] }}" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
+            <h2 id="{{ $heading }}" class="text-lg font-bold text-white">{{ $summary['name'] }} {{ $summary['season'] }}</h2>
             <div class="grid gap-4 sm:grid-cols-2 my-4">
                 <div>
-                    <h3 class="text-sm font-semibold text-gray-300 mb-1">Sljedeća utakmica HNL-a</h3>
-                    @if($next = $summary['next'])
-                        @php
-                            $kickoff = \App\Support\MatchTime::local($next['kick_off']);
-                        @endphp
+                    <h3 class="text-sm font-semibold text-gray-300 mb-1">{{ $hnl ? 'Sljedeća utakmica HNL-a' : 'Sljedeća ligaška utakmica' }}</h3>
+                    @if($next)
+                        @php $kickoff = \App\Support\MatchTime::local($next['kick_off']); @endphp
                         <a href="{{ route('match.detail', $next['id']) }}" class="font-semibold text-[#CCFF00] hover:underline">{{ $next['home_team_name'] }} – {{ $next['away_team_name'] }}</a>
                         <p class="text-sm text-gray-400 mt-1"><time datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y. H:i') }}</time> po zagrebačkom vremenu</p>
                     @else
-                        <p class="text-sm text-gray-400">Trenutačno nema potvrđene sljedeće utakmice HNL-a.</p>
+                        <p class="text-sm text-gray-400">{{ $hnl ? 'Trenutačno nema potvrđene sljedeće utakmice HNL-a.' : 'Trenutačno nema potvrđene sljedeće ligaške utakmice.' }}</p>
                     @endif
+                    <a href="{{ route('league.schedule', $summary['slug']) }}" class="text-sm text-[#CCFF00] hover:underline">Raspored lige</a>
                 </div>
                 <div>
-                    <h3 class="text-sm font-semibold text-gray-300 mb-1">Poredak u HNL-u</h3>
-                    @include('partials.club-standing', ['linkText' => 'Cijela tablica HNL-a'])
+                    <h3 class="text-sm font-semibold text-gray-300 mb-1">{{ $hnl ? 'Poredak u HNL-u' : 'Poredak u ligi' }}</h3>
+                    @include('partials.club-standing', ['linkText' => $hnl ? 'Cijela tablica HNL-a' : 'Cijela tablica'])
                 </div>
             </div>
-            <h3 class="text-sm font-semibold text-gray-300 mb-1">Posljednjih pet rezultata u HNL-u</h3>
+            @if($summary['venues'])
+                <table data-club-venues class="w-full text-sm text-center text-white mb-4">
+                    <caption class="text-left text-gray-300 font-semibold mb-1">Učinak kod kuće i u gostima</caption>
+                    <thead class="text-gray-400">
+                        <tr>
+                            <th scope="col" class="text-left">Teren</th>
+                            @foreach(['U' => 'Utakmice', 'P' => 'Pobjede', 'N' => 'Neriješeno', 'I' => 'Izgubljeno'] as $short => $label)
+                                <th scope="col"><abbr title="{{ $label }}">{{ $short }}</abbr></th>
+                            @endforeach
+                            <th scope="col">Golovi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($summary['venues'] as $venue => $row)
+                            <tr class="border-t border-[#2a2a2a]">
+                                <th scope="row" class="text-left py-2">{{ $venue === 'home' ? 'Doma' : 'U gostima' }}</th>
+                                <td>{{ $row['played'] }}</td><td>{{ $row['win'] }}</td>
+                                <td>{{ $row['draw'] }}</td><td>{{ $row['lose'] }}</td>
+                                <td>{{ $row['goals_for'] }}–{{ $row['goals_against'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
+            <h3 class="text-sm font-semibold text-gray-300 mb-1">{{ $hnl ? 'Posljednjih pet rezultata u HNL-u' : 'Posljednjih pet ligaških rezultata' }}</h3>
             <ul class="divide-y divide-[#2a2a2a]">
                 @forelse($summary['results'] as $result)
-                    @php
-                        $kickoff = \App\Support\MatchTime::local($result['kick_off']);
-                    @endphp
+                    @php $kickoff = \App\Support\MatchTime::local($result['kick_off']); @endphp
                     <li>
                         <a href="{{ $result['match_url'] }}" class="flex flex-wrap items-baseline justify-between gap-x-4 py-2 text-sm text-white hover:text-[#CCFF00]">
-                            <span>{{ $result['home_team_name'] }} <strong>{{ $result['score_home'] }}–{{ $result['score_away'] }}</strong> {{ $result['away_team_name'] }}</span>
+                            <span>{{ $result['home_team_name'] }} <strong>{{ $result['score_home'] }}–{{ $result['score_away'] }}</strong> {{ $result['away_team_name'] }}
+                                @if(in_array($result['status_short'], ['AWD', 'WO'], true)) (službeni rezultat) @endif
+                            </span>
                             <time class="text-xs text-gray-400" datetime="{{ $kickoff->toIso8601String() }}">{{ $kickoff->format('d.m.Y.') }}</time>
                         </a>
                     </li>
                 @empty
-                    <li class="text-sm text-gray-400 py-2">Još nema dostupnih rezultata HNL-a za ovu sezonu.</li>
+                    <li class="text-sm text-gray-400 py-2">Još nema dostupnih ligaških rezultata za ovu sezonu.</li>
                 @endforelse
             </ul>
-        </section>
-        <h2 class="text-lg font-bold text-white mb-3">Sva natjecanja</h2>
-    @elseif($summary ?? null)
-        <section aria-labelledby="liga-klub" class="mb-6 rounded-xl border border-[#2a2a2a] bg-[#111] p-4">
-            <h2 id="liga-klub" class="text-lg font-bold text-white mb-1">{{ $summary['name'] }} {{ $summary['season'] }}</h2>
-            @include('partials.club-standing', ['linkText' => 'Cijela tablica'])
+            @if($summary['scorers'])
+                <h3 class="text-sm font-semibold text-gray-300 mt-4 mb-1">Klupski strijelci na ligaškoj ljestvici</h3>
+                <p data-club-scorers class="text-sm text-white">
+                    @foreach($summary['scorers'] as $player)
+                        <span>{{ $player['name'] }} ({{ $player['value'] }})</span>{{ $loop->last ? '' : ' · ' }}
+                    @endforeach
+                </p>
+                <a href="{{ route('league.scorers', $summary['slug']) }}" class="text-sm text-[#CCFF00] hover:underline">Strijelci lige</a>
+            @endif
         </section>
         <h2 class="text-lg font-bold text-white mb-3">Sva natjecanja</h2>
     @endif
@@ -90,7 +121,7 @@
                 };
             @endphp
             <a href="{{ $fixture['match_url'] ?? '/utakmica/'.$fixture['id'] }}"
-               class="flex items-center px-3 py-3 hover:bg-[#222] transition border-b border-[#2a2a2a] last:border-0 cursor-pointer {{ $resultColor }} {{ $i % 2 === 0 ? 'bg-[#0f0f0f]' : 'bg-[#161616]' }}">
+               class="flex flex-wrap items-center px-3 py-3 hover:bg-[#222] transition border-b border-[#2a2a2a] last:border-0 cursor-pointer {{ $resultColor }} {{ $i % 2 === 0 ? 'bg-[#0f0f0f]' : 'bg-[#161616]' }}">
                 <div class="w-10 text-center flex-shrink-0">
                     @if($fixture['result'])
                         <span class="text-xs font-black {{ $fixture['result'] === 'W' ? 'text-green-400' : ($fixture['result'] === 'D' ? 'text-yellow-400' : 'text-red-400') }}">
@@ -105,12 +136,12 @@
                     <div class="text-[10px] text-gray-600">{{ \App\Support\MatchTime::local($fixture['kick_off'])->format('d.m.Y') }}</div>
                     @if(($fixture['status_short'] ?? '') === 'AWD')<div class="text-xs text-gray-400">Službeno</div>@endif
                 </div>
-                <div class="flex-1 flex items-center px-2">
-                    <div class="flex-1 flex items-center justify-end gap-2 pr-3">
+                <div class="w-full sm:flex-1 flex items-center px-2">
+                    <div class="flex-1 min-w-0 flex items-center justify-end gap-2 pr-3">
                         @if($fixture['home_team_logo'])
                             <img src="{{ $fixture['home_team_logo'] }}" class="w-5 h-5 object-contain" alt="" loading="lazy">
                         @endif
-                        <span class="text-sm font-semibold {{ $fixture['is_home'] ? 'text-white' : 'text-gray-400' }}">{{ $fixture['home_team_name'] }}</span>
+                        <span class="text-sm font-semibold break-words min-w-0 {{ $fixture['is_home'] ? 'text-white' : 'text-gray-400' }}">{{ $fixture['home_team_name'] }}</span>
                     </div>
                     <div class="flex items-center gap-1 min-w-[60px] justify-center">
                         @if($fixture['is_ft'])
@@ -121,7 +152,7 @@
                             <span class="text-gray-500 text-sm font-bold">vs</span>
                         @endif
                     </div>
-                    <div class="flex-1 flex items-center gap-2 pl-3">
+                    <div class="flex-1 min-w-0 flex items-center gap-2 pl-3">
                         @if($fixture['away_team_logo'])
                             <img src="{{ $fixture['away_team_logo'] }}" class="w-5 h-5 object-contain" alt="" loading="lazy">
                         @endif

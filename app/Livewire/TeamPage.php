@@ -2,12 +2,15 @@
 namespace App\Livewire;
 
 use App\Models\Fixture;
-use App\Models\League;
 use App\Models\Standing;
 use App\Models\Team;
 use App\Support\FootballFixtureStatus;
 use App\Support\CompetitionNames;
-use App\Services\LeagueStandingsSync;
+use App\Support\ClubLeagueContext;
+use App\Support\ClubRoute;
+use App\Support\ClubVenueRecord;
+use App\Support\ScorerBoards;
+use App\Support\SitemapLeaguePolicy;
 use App\Support\LeagueRoute;
 use App\Support\LeagueSeason;
 use App\Support\MatchRoute;
@@ -25,7 +28,7 @@ class TeamPage extends Component
 
     public function mount(string $slug): void
     {
-        $this->team = Team::where('slug', $slug)->firstOrFail();
+        $this->team = ClubRoute::resolve($slug);
         $this->loadFixtures();
     }
 
@@ -60,58 +63,62 @@ class TeamPage extends Component
 
     private function leagueSummary(): ?array
     {
-        // Use the domestic competition even when a club also plays in Europe.
-        $slug = match ((int) $this->team->api_team_id) {
-            548, 727 => 'la-liga', // Real Sociedad, Osasuna
-            160 => 'bundesliga', // SC Freiburg
-            default => 'hnl',
-        };
-        $providerId = LeagueRoute::id($slug);
-        $league = League::where('api_league_id', $providerId)->first();
-        $season = $league ? LeagueSeason::recentStart($league) : null;
-        if ($season === null) {
+        // A club may also play in Europe or have old rows from another division.
+        // Only show a single domestic membership confirmed by this season's play.
+        $season = ScorerBoards::season();
+        $memberships = Standing::with('league')->where('season', $season)
+            ->where('team_id', $this->team->id)->get()->filter(function (Standing $row) {
+                $slug = LeagueRoute::slugFor($row->league);
+                return in_array($slug, SitemapLeaguePolicy::SLUGS, true)
+                    && !in_array($slug, ['champions-liga', 'europa-liga', 'konferencijska-liga'], true);
+            });
+        if ($memberships->count() !== 1) {
+            return null;
+        }
+        $standing = $memberships->first();
+        $league = $standing->league;
+        $slug = LeagueRoute::slugFor($league);
+        $now = now();
+        if (LeagueSeason::completedSeasons([$league->id], $now)->get($league->id) !== $season
+            || LeagueSeason::recentStart($league) !== $season) {
+            return null;
+        }
+        if ($slug !== 'hnl') {
+            $standing = ClubLeagueContext::standings($league, $season)->get($this->team->id);
+        }
+        if (!$standing || $standing->rank < 1 || $standing->points === null || $standing->played === null) {
             return null;
         }
 
-        $rows = Standing::where('league_id', $league->id)->where('season', $season);
-        if ($slug !== 'hnl' && (clone $rows)->count() !== LeagueStandingsSync::CLUB_COUNTS[$providerId]) {
-            return null;
+        $query = $this->teamFixtures()->where('league_id', $league->id)->where('season', $season);
+        $next = (clone $query)->where('status_short', 'NS')->where('kick_off', '>', $now)
+            ->orderBy('kick_off')->orderBy('id')->first();
+        if ($next) {
+            $next->setRelation('league', $league);
         }
-        $standing = $rows->where('team_id', $this->team->id)->first();
-        if (! $standing) {
-            return null;
-        }
-
+        // A domestic season is small. Use the same scored games for venue totals
+        // and recent form, resolving public match paths only for the visible five.
+        $games = $query->with('score')->whereIn('status_short', FootballFixtureStatus::COMPLETED)
+            ->where('kick_off', '<=', $now)->orderByDesc('kick_off')->orderByDesc('id')->get()
+            ->map(function (Fixture $fixture) use ($league) {
+                $fixture->setRelation('league', $league);
+                return ['fixture' => $fixture] + $this->mapFixture($fixture);
+            })->filter(fn ($game) => $game['result'] !== null);
+        $recent = $games->take(5);
+        $paths = MatchRoute::pathsFor($recent->pluck('fixture'));
         $label = LeagueSeason::format($season);
-        $summary = [
+
+        return [
             'slug' => $slug,
-            'name' => $league->name,
+            'name' => $slug === 'hnl' ? 'HNL' : LeagueRoute::title($slug, $league->name),
             'season' => $label,
             'standing' => $standing,
             'table_url' => route('league.page', ['slug' => $slug]).'#tablica'
                 .($slug === 'hnl' ? '-'.str_replace('/', '-', $label) : ''),
-        ];
-        if ($slug !== 'hnl') {
-            return $summary;
-        }
-
-        $now = now();
-        $query = $this->teamFixtures()->where('league_id', $league->id)->where('season', $season);
-        $next = (clone $query)->where('status_short', 'NS')->where('kick_off', '>', $now)
-            ->orderBy('kick_off')->orderBy('id')->first();
-        $results = $query->with('score')->whereIn('status_short', FootballFixtureStatus::COMPLETED)
-            ->where('kick_off', '<=', $now)
-            ->whereHas('score', fn ($score) => $score
-                ->whereRaw('COALESCE(home_fulltime, goals_home) IS NOT NULL')
-                ->whereRaw('COALESCE(away_fulltime, goals_away) IS NOT NULL'))
-            ->orderByDesc('kick_off')->orderByDesc('id')->limit(5)->get();
-        $paths = MatchRoute::pathsFor($results);
-
-        return $summary + [
+            'venues' => ClubVenueRecord::forStanding($standing, $games),
+            'scorers' => array_slice(ClubLeagueContext::scorers($slug, $season, $this->team->name), 0, 3),
             'next' => $next ? $this->mapFixture($next) : null,
-            'results' => $results->map(fn (Fixture $fixture) => $this->mapFixture($fixture) + [
-                'match_url' => $paths->get($fixture->id),
-            ]),
+            'results' => $recent->map(fn ($game) => $game + ['match_url' => $paths->get($game['id'])]),
         ];
     }
 
@@ -156,8 +163,19 @@ class TeamPage extends Component
         $teamName = CompetitionNames::prva2026Name($this->team) ?? $this->team->name;
         $metaTitle = "{$teamName} — Rezultati, Raspored i Statistike — rezultati.net";
         $metaDescription = "Sve o {$teamName}: live rezultati, raspored utakmica, statistike igrača i pozicija u tablici na rezultati.net.";
+        $summary = $this->leagueSummary();
+        if ($summary) {
+            $competition = $summary['name'].' '.$summary['season'];
+            $standing = $summary['standing'];
+            $metaTitle = "$teamName – rezultati, raspored i poredak | $competition";
+            $metaDescription = "$teamName · $competition · {$standing->rank}. mjesto · Bodovi {$standing->points} · Odigrano {$standing->played}. Pogledajte posljednje rezultate, raspored i cijelu tablicu.";
+        }
         // Use team logo as og:image if available
         $ogImage = $this->team->logo_url ?: null;
+
+        $slug = ClubRoute::slugs([$this->team])->get($this->team->id);
+        abort_unless($slug, 404);
+        $canonical = route('team.page', ['slug' => $slug]);
 
         // BreadcrumbList schema for team page
         $breadcrumb = [
@@ -165,15 +183,16 @@ class TeamPage extends Component
             '@type'    => 'BreadcrumbList',
             'itemListElement' => [
                 ['@type' => 'ListItem', 'position' => 1, 'name' => 'Rezultati', 'item' => 'https://rezultati.net'],
-                ['@type' => 'ListItem', 'position' => 2, 'name' => $teamName, 'item' => 'https://rezultati.net/tim/' . ($this->team->slug ?? '')],
+                ['@type' => 'ListItem', 'position' => 2, 'name' => $teamName, 'item' => $canonical],
             ],
         ];
         $schemaBlocks = [
             json_encode($breadcrumb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT),
         ];
 
-        return view('livewire.team-page', ['summary' => $this->leagueSummary(), 'teamName' => $teamName])
+        return view('livewire.team-page', compact('summary', 'teamName'))
             ->layout('layouts.app', [
+                'canonicalUrl'    => $canonical,
                 'metaTitle'       => $metaTitle,
                 'metaDescription' => $metaDescription,
                 'ogImage'         => $ogImage,

@@ -64,6 +64,56 @@ class LeagueSummaryTest extends IsolatedSchemaTestCase
         DB::table('fixture_scores')->insert(['fixture_id' => 1, 'goals_home' => 0, 'goals_away' => 1]);
     }
 
+    public function test_reviewed_club_routes_respect_stored_ownership_without_changing_match_identity(): void
+    {
+        $aliases = \App\Support\ClubRoute::FALLBACK;
+        $this->assertCount(count($aliases), array_unique($aliases));
+        $this->seedLeague('superliga-kosova', 10);
+        $team = DB::table('teams')->where('id', 1);
+        $team->update(['api_team_id' => 4132, 'name' => 'Club alternate spelling', 'slug' => null]);
+        $fixture = \App\Models\Fixture::findOrFail(1);
+        $this->assertSame('club-alternate-spelling-vs-klub-2-02-12-2026', \App\Support\MatchRoute::slugFor($fixture));
+        $url = url('/tim/feronikeli');
+        $this->get('/liga/superliga-kosova')->assertOk()->assertSee('href="'.$url.'"', false);
+        Livewire::flushState();
+        $this->get('/tim/feronikeli')->assertOk()
+            ->assertSee('rel="canonical" href="'.$url.'"', false)
+            ->assertSee('"item": "'.$url.'"', false)->assertSeeText('Club alternate spelling');
+        $this->assertNull($team->value('slug'));
+        DB::table('teams')->insert(['id' => 88, 'api_team_id' => 90002, 'name' => 'Former club', 'slug' => 'former-club']);
+        DB::table('fixtures')->insert(['league_id' => $fixture->league_id, 'season' => 2025,
+            'home_team_id' => 88, 'away_team_id' => 2, 'kick_off' => '2025-12-02 18:00:00', 'status_short' => 'FT']);
+        $this->get('/sitemap-teams.xml')->assertOk()->assertSee('<loc>'.$url.'</loc>', false)->assertDontSee('/tim/former-club');
+        $this->view('livewire.partials.match-header', [
+            'fixture' => $fixture, 'hasScore' => false, 'isLive' => false, 'isHT' => false, 'isFT' => true,
+        ])->assertSee('href="'.$url.'"', false);
+
+        $team->update(['slug' => 'club-permanent']);
+        Livewire::flushState();
+        $this->get('/tim/feronikeli')->assertStatus(301)->assertRedirect('/tim/club-permanent');
+        $this->get('/sitemap-teams.xml')->assertOk()->assertDontSee($url)->assertSee('/tim/club-permanent');
+
+        // An existing club at that path always wins, even outside the displayed competition.
+        $team->update(['slug' => null]);
+        DB::table('teams')->insert(['id' => 99, 'api_team_id' => 90001, 'name' => 'Original owner', 'slug' => 'feronikeli']);
+        Livewire::flushState();
+        $this->get('/tim/feronikeli')->assertOk()->assertSeeText('Original owner');
+        Livewire::flushState();
+        $this->get('/liga/superliga-kosova')->assertOk()->assertDontSee('href="'.$url.'"', false);
+        $this->get('/sitemap-teams.xml')->assertOk()->assertDontSee($url);
+    }
+
+    public function test_cached_standings_use_current_club_urls(): void
+    {
+        $this->seedLeague('bundesliga', 18);
+        $team = DB::table('teams')->where('id', 1);
+        $team->update(['api_team_id' => 174, 'slug' => null]);
+        $this->get('/liga/bundesliga')->assertOk()->assertSee('/tim/fc-schalke-04');
+        $team->update(['slug' => 'schalke-permanent']);
+        Livewire::flushState();
+        $this->get('/liga/bundesliga')->assertOk()->assertSee('/tim/schalke-permanent')->assertDontSee('/tim/fc-schalke-04');
+    }
+
     private function summary(string $slug): string
     {
         Livewire::flushState();
