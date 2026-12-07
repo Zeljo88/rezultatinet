@@ -105,6 +105,38 @@ class FootballScheduleSeasonTest extends IsolatedSchemaTestCase
         Http::assertNothingSent();
     }
 
+    public function test_round_fragments_match_direct_pages_without_layout_or_shared_cache(): void
+    {
+        $base = '/liga/premier-league/raspored';
+        foreach ([12, 13, 14, 15] as $round) {
+            $date = now()->addDays($round - 13)->subHour();
+            $id = $this->fixture(1, 2026, $date->toDateTimeString(), $round < 14 ? 'FT' : 'NS');
+            DB::table('fixtures')->where('id', $id)->update(['round' => 'Regular Season - '.$round]);
+        }
+        foreach (['', '?kolo=15', '?prikaz=rezultati', '?prikaz=rezultati&kolo=12'] as $query) {
+            $url = $base.$query;
+            $fragment = $url.($query ? '&' : '?').'_round=1';
+            $direct = $this->get($url)->assertOk()->assertSee('data-round-schema', false)->getContent();
+            $response = $this->getJson($fragment)->assertOk()->assertHeader('X-Robots-Tag', 'noindex');
+            $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+            $this->assertStringContainsString('Accept', $response->headers->get('Vary'));
+            $data = $response->json();
+            $this->assertStringContainsString(trim($data['html']), $direct);
+            $this->assertStringNotContainsString('<html', $data['html']);
+            $this->assertStringNotContainsString('_round=', $data['html']);
+            $this->assertSame(url($url), $data['meta']['canonicalUrl']);
+            $this->assertStringContainsString('<title>'.e($data['meta']['metaTitle']).'</title>', $direct);
+            $this->assertSame(url($url), json_decode($data['meta']['schemaBlocks'][0], true)['itemListElement'][2]['item']);
+            $this->get($fragment)->assertRedirect($url);
+        }
+        $this->getJson($base.'?kolo=999&_round=1')->assertNotFound();
+        $this->get($base)->assertDontSee('data-round-page wire:id=', false)
+            ->assertSee('href="'.$base.'?kolo=15"', false);
+        $this->getJson($base.'?kolo=12&_round=1')->assertRedirect($base.'?prikaz=rezultati&kolo=12');
+        $this->getJson($base.'?_round=1')->assertJsonPath('meta.canonicalUrl', url($base));
+        Http::assertNothingSent();
+    }
+
     public function test_schedule_pages_follow_pending_rounds_and_finished_bookmarks_lead_to_results(): void
     {
         $path = '/liga/premier-league/raspored';

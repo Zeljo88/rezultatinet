@@ -1,4 +1,4 @@
-<div class="league-centre space-y-4">
+<div class="league-centre space-y-4" data-round-page>
     @include('livewire.partials.league-header', [
         'pageName' => $resultsOnly ? 'Rezultati' : 'Raspored',
         'heading' => $leagueName,

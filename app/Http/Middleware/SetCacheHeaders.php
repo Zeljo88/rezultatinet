@@ -13,7 +13,8 @@ class SetCacheHeaders
         $response = $next($request);
 
         // Only cache GET/HEAD requests with 2xx responses
-        if (!$request->isMethodSafe() || !$response->isSuccessful()) {
+        if (!$request->isMethodSafe() || !$response->isSuccessful()
+            || ($request->routeIs('league.schedule') && $request->query('_round') === '1')) {
             return $response;
         }
 

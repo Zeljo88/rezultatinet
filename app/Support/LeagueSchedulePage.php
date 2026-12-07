@@ -1,40 +1,33 @@
 <?php
-namespace App\Livewire;
-
-use App\Support\CompetitionNames;
+namespace App\Support;
 
 use App\Models\Fixture;
 use App\Models\League;
-use App\Support\LeagueRound;
-use App\Support\LeagueRoute;
-use App\Support\LeagueSeason;
-use App\Support\MatchRoute;
-use App\Support\ResultRounds;
-use App\Support\ScheduleRounds;
 use Carbon\CarbonInterface;
-use Livewire\Component;
-use Livewire\Attributes\Layout;
+use Illuminate\Support\HtmlString;
 
 /**
  * Dedicated league schedule page: /liga/{slug}/raspored
  * Shows upcoming + recent fixtures for the league.
  */
-#[Layout('layouts.app')]
-class LeagueSchedule extends Component
+final class LeagueSchedulePage
 {
-    public string $slug = '';
-    public ?League $league = null;
-    public array $upcomingFixtures = [];
-    public array $recentFixtures   = [];
-    public bool $resultsOnly = false;
-    public int $resultsPage = 1;
-    public ?string $requestedRound = null;
+    private string $slug;
+    private League $league;
+    private array $upcomingFixtures = [];
+    private array $recentFixtures = [];
+    private bool $resultsOnly;
+    private int $resultsPage = 1;
+    private ?string $requestedRound = null;
     private array $roundLinks = [];
     private int $activeRound = 0;
     private array $catchUps = [];
 
-    public function mount(string $slug): void
+    public function show(string $slug)
     {
+        if (request()->has('_round') && (request()->query('_round') !== '1' || !request()->wantsJson())) {
+            return redirect()->to(request()->fullUrlWithoutQuery('_round'))->header('Vary', 'Accept');
+        }
         $this->slug = $slug;
         abort_unless(LeagueRoute::hasSchedule($slug), 404);
         $this->league = LeagueRoute::resolve($slug, LeagueRoute::id($slug));
@@ -47,6 +40,7 @@ class LeagueSchedule extends Component
         $round = request()->query('kolo');
         abort_if(request()->has('kolo') && (!is_string($round) || $round === '' || request()->has('stranica')), 404);
         $this->requestedRound = $round;
+        return $this->render();
     }
 
     protected function loadFixtures(?int $fixtureSeason, CarbonInterface $now, bool $archive, bool $confirmedOnly, ?array &$featured): void
@@ -212,7 +206,7 @@ class LeagueSchedule extends Component
         ];
     }
 
-    public function render()
+    private function render()
     {
         $regional = LeagueRoute::regional($this->slug);
         $recentSeasonOnly = LeagueSeason::requiresRecentFixtures($this->slug);
@@ -262,7 +256,12 @@ class LeagueSchedule extends Component
             $metaDescription = "{$leagueName} {$season}. {$selected['label']} — utakmice, termini i dostupni rezultati.";
         }
 
-        return view('livewire.league-schedule', [
+        $html = view('livewire.league-schedule', [
+            'slug' => $this->slug,
+            'league' => $this->league,
+            'resultsOnly' => $this->resultsOnly,
+            'upcomingFixtures' => $this->upcomingFixtures,
+            'recentFixtures' => $this->recentFixtures,
             'season'     => $season,
             'roundLinks' => $this->roundLinks,
             'catchUps' => $this->catchUps,
@@ -273,13 +272,24 @@ class LeagueSchedule extends Component
             'regionalLeague' => $regional,
             'archive' => $archive,
             'seasonAvailable' => $fixtureSeason !== null,
-        ])->layout('layouts.app', [
+        ])->render();
+        $meta = [
             'metaTitle'       => $metaTitle,
             'metaDescription' => $metaDescription,
             'robots'          => $this->resultsOnly && empty($this->recentFixtures) ? 'noindex, follow' : 'index, follow',
             'ogImage'         => $this->league->logo_url ?: null,
             'canonicalUrl'    => $canonicalUrl,
             'schemaBlocks'    => $this->buildSchemaBlocks($leagueName, $canonicalUrl),
-        ]);
+        ];
+
+        if (request()->query('_round') === '1') {
+            return response()->json(['html' => $html, 'meta' => $meta], 200, [
+                'Cache-Control' => 'private, no-store',
+                'X-Robots-Tag' => 'noindex',
+                'Vary' => 'Accept',
+            ]);
+        }
+
+        return view('layouts.app', $meta + ['slot' => new HtmlString($html), 'roundPage' => true]);
     }
 }
