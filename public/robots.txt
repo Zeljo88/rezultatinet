@@ -1,4 +1,9 @@
 User-agent: *
 Allow: /
 
+User-agent: Baiduspider
+User-agent: Bytespider
+User-agent: PetalBot
+Disallow: /
+
 Sitemap: https://rezultati.net/sitemap.xml
