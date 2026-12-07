@@ -181,6 +181,7 @@ Route::get('/sitemap-teams.xml', function () {
 
     // Get league IDs for Balkan countries
     $balkanLeagueIds = \App\Models\League::whereIn('country', $balkanCountries)
+        ->orWhere(fn ($q) => $q->where('country', 'Kosovo')->where('api_league_id', 664))
         ->pluck('id');
 
     // Get league IDs for top5 + cups (by api_league_id)
@@ -198,13 +199,10 @@ Route::get('/sitemap-teams.xml', function () {
         ->unique();
 
     $teams = \App\Models\Team::whereIn('id', $teamIds)
-        ->whereNotNull('slug')
-        ->where('slug', '!=', '')
-        ->select(['slug'])
-        ->get();
+        ->get(['id', 'api_team_id', 'slug']);
 
-    $urls = $teams->map(fn($t) => [
-        'loc'        => url("/tim/{$t->slug}"),
+    $urls = \App\Support\ClubRoute::slugs($teams)->unique()->map(fn($slug) => [
+        'loc'        => url("/tim/{$slug}"),
         'changefreq' => 'daily',
         'priority'   => '0.6',
     ])->toArray();

@@ -5,6 +5,8 @@ use App\Models\Fixture;
 use App\Models\League;
 use App\Models\PlayerStat;
 use App\Models\Standing;
+use App\Models\Team;
+use App\Support\ClubRoute;
 use App\Services\BosniaStandingsCalculator;
 use App\Services\LeagueStandingsSync;
 use Illuminate\Database\Eloquent\Collection;
@@ -338,6 +340,12 @@ class LeaguePage extends Component
                     'description'   => $s->description,
                 ])->toArray();
         });
+        // Refresh route ownership outside the standings cache, including old cached rows.
+        $clubs = Team::whereIn('id', array_column($this->standings, 'team_id'))->get();
+        $slugs = ClubRoute::slugs($clubs);
+        foreach ($this->standings as $index => $row) {
+            $this->standings[$index]['team_slug'] = $slugs->get($row['team_id']);
+        }
     }
 
     public function setTab(string $tab): void { $this->tab = $tab; $this->loadFixtures(); }
@@ -349,15 +357,17 @@ class LeaguePage extends Component
             return [];
         }
 
-        return Standing::with('team')->where('league_id', $this->league->id)
+        $rows = Standing::with('team')->where('league_id', $this->league->id)
             ->where('season', $season)->orderBy('rank')->orderBy('team_id')->orderBy('id')
-            ->get()->map(fn (Standing $row) => $row->only([
+            ->get();
+        $slugs = ClubRoute::slugs($rows->pluck('team'));
+        return $rows->map(fn (Standing $row) => $row->only([
                 'team_id', 'rank', 'season', 'played', 'win', 'draw', 'lose', 'goals_for',
                 'goals_against', 'goal_diff', 'points', 'updated_at', 'form', 'description',
             ]) + [
                 'team_logo' => $row->team?->logo_url,
                 'team_name' => $this->hnlTeamName($row->team?->name) ?: 'Naziv ekipe nije dostupan',
-                'team_slug' => $this->hnlTeamName($row->team?->name) ? (trim($row->team?->slug ?? '') ?: null) : null,
+                'team_slug' => $this->hnlTeamName($row->team?->name) ? $slugs->get($row->team_id) : null,
             ])->all();
     }
 

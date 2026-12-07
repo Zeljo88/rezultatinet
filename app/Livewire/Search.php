@@ -33,13 +33,15 @@ class Search extends Component
     {
         $q = $this->q;
 
-        $this->teams = Team::where('name', 'like', "%{$q}%")
+        $teams = Team::where('name', 'like', "%{$q}%")
             ->orderBy('name')
             ->take(10)
-            ->get(['id','name','slug','logo_url'])
+            ->get(['id','api_team_id','name','slug','logo_url']);
+        $slugs = \App\Support\ClubRoute::slugs($teams);
+        $this->teams = $teams->filter(fn ($team) => $slugs->has($team->id))->values()
             ->map(fn($t) => [
                 'name' => $t->name,
-                'slug' => $t->slug,
+                'slug' => $slugs[$t->id],
                 'logo' => $t->logo_url,
             ])->toArray();
 
