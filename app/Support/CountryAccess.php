@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-final class MainlandAccess
+final class CountryAccess
 {
     // Use only the server's client address. Never accept a caller's forwarding header.
     public static function denied(string $address): bool
@@ -14,9 +14,18 @@ final class MainlandAccess
         if (str_starts_with($ip, str_repeat("\0", 10)."\xff\xff")) {
             $ip = substr($ip, 12);
         }
-        static $networks;
-        $networks ??= require __DIR__.'/../../resources/data/cn-ranges.php';
-        $ranges = $networks[strlen($ip)];
+        static $networks = [];
+        foreach (['cn', 'sg'] as $country) {
+            $networks[$country] ??= require __DIR__."/../../resources/data/$country-ranges.php";
+            if (self::contains($networks[$country][strlen($ip)], $ip)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function contains(array $ranges, string $ip): bool
+    {
         $key = bin2hex($ip);
         $lo = 0;
         $hi = count($ranges) - 1;

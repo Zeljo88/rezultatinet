@@ -6,8 +6,8 @@ use Illuminate\Http\Request;
 define('LARAVEL_START', microtime(true));
 
 // Reject before starting Laravel, creating a session or rendering Analytics.
-require_once __DIR__.'/../app/Support/MainlandAccess.php';
-if (\App\Support\MainlandAccess::denied($_SERVER['REMOTE_ADDR'] ?? '')) {
+require_once __DIR__.'/../app/Support/CountryAccess.php';
+if (\App\Support\CountryAccess::denied($_SERVER['REMOTE_ADDR'] ?? '')) {
     http_response_code(403);
     header('Cache-Control: private, no-store');
     header('Content-Type: text/plain; charset=UTF-8');
